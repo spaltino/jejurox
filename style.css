@@ -436,7 +436,7 @@ button {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 12px 16px 14px;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   pointer-events: none;
 }
 
@@ -1556,7 +1556,12 @@ button {
 
 @media (max-width: 760px) {
   .hud {
-    padding: 8px 10px 10px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .feedback-toast {
+    top: calc(max(8px, env(safe-area-inset-top)) + 114px);
+    font-size: 13px;
+    padding: 6px 14px;
   }
   .hud-top {
     flex-wrap: wrap;
@@ -1681,6 +1686,321 @@ button {
   }
   .splits-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ==================== 아이폰 가로 모드(Safari 주소창 포함, max-height: 500px) 초슬림 HUD ==================== */
+@media (max-height: 500px) {
+  .hud {
+    justify-content: flex-start;
+    padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .screen-pick,
+  .screen-title,
+  .screen-finish {
+    padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  /* 상단 1줄 초슬림 압축 (~36px 이내) */
+  .hud-top {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .hud-stage {
+    order: 0;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 3px 9px;
+    gap: 6px;
+    border-radius: 9px;
+  }
+  .stage-code {
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .stage-title {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .stage-sub {
+    display: none;
+  }
+  .tod-badge {
+    font-size: 9.5px;
+    padding: 1px 6px;
+    white-space: nowrap;
+  }
+  .hud-timer-box {
+    order: 0;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 3px 11px;
+    border-radius: 9px;
+  }
+  .hud-timer {
+    font-size: 16px;
+  }
+  .hud-progress-text {
+    font-size: 11px;
+  }
+  .hud-tools {
+    order: 0;
+    gap: 5px;
+  }
+  .btn-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+    border-radius: 8px;
+  }
+
+  /* 16개 칩 줄 숨김 → 6px 얇은 진행 막대만 유지 (3D 시야 75%+ 확보) */
+  .course-rail {
+    display: none;
+  }
+  .stage-progress-bar {
+    margin: 4px auto 0;
+    width: min(560px, 100%);
+    height: 6px;
+  }
+
+  /* 토스트 & TAG 배너: 상단 1줄 아래 빈 하늘 영역에 고정 (하단 컨트롤과 겹침 0%) */
+  .feedback-toast {
+    top: calc(max(6px, env(safe-area-inset-top)) + 48px);
+    font-size: 12.5px;
+    padding: 5px 14px;
+  }
+  .tag-flash {
+    align-items: flex-start;
+    padding-top: calc(max(6px, env(safe-area-inset-top)) + 48px);
+  }
+  .tag-flash-banner {
+    padding: 7px 18px;
+    border-radius: 12px;
+  }
+  .tf-title {
+    font-size: 20px;
+  }
+  .tf-reason {
+    font-size: 11px;
+  }
+
+  /* 하단 3분할 슬림 도크: 좌(파트너 호흡) · 중(S1~S8 반투명 도크) · 우(교대 버튼), 높이 25~30% 이내 */
+  .hud-bottom {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(6px, env(safe-area-inset-bottom));
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 0;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .doubles-panel {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 148px;
+  }
+  .partner-box {
+    min-width: 0;
+    padding: 4px 6px;
+    gap: 6px;
+    border-radius: 9px;
+    background: rgba(12, 20, 26, 0.76);
+  }
+  .partner-box img {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+  .pb-head {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .pb-role,
+  .breath-num {
+    display: none;
+  }
+  .pb-aff {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+  .breath-bar {
+    height: 5px;
+    margin: 3px 0 0;
+  }
+
+  .tag-panel {
+    pointer-events: auto;
+    align-items: flex-end;
+    gap: 3px;
+  }
+  .boost-badge {
+    font-size: 10px;
+    padding: 2px 8px;
+  }
+  .btn-tag {
+    width: auto;
+    min-width: 114px;
+    min-height: 62px;
+    padding: 6px 12px 8px;
+    border-radius: 13px;
+    gap: 2px;
+  }
+  .tag-main {
+    font-size: 17px;
+  }
+  .tag-key {
+    display: none;
+  }
+  .tag-sub {
+    font-size: 10.5px;
+  }
+
+  /* 중앙 반투명 슬림 컨트롤 도크 (RUN + S1~S8 전체 8종목) */
+  .station-widget-wrap {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(6px, env(safe-area-inset-bottom));
+    width: min(410px, calc(100vw - 294px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    margin: 0;
+    z-index: 5;
+  }
+  .widget {
+    padding: 5px 9px;
+    gap: 4px;
+    border-radius: 11px;
+    background: rgba(12, 20, 26, 0.72);
+    backdrop-filter: blur(6px);
+  }
+  .w-hint {
+    font-size: 10px;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ctrl-btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+    border-radius: 8px;
+  }
+  .run-pace-controls, .s3-pads, .s6-btns, .s7-btns {
+    gap: 5px;
+  }
+  /* RUN 슬림화 */
+  .run-telemetry {
+    gap: 4px;
+  }
+  .rt-label {
+    display: none;
+  }
+  .rt-val {
+    font-size: 12px;
+  }
+  .run-zone-pill {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+  .pace-bar-wrap {
+    gap: 2px;
+  }
+  .pace-labels {
+    font-size: 9px;
+  }
+  .pace-bar {
+    height: 10px;
+  }
+  /* S1 강풍 에르그 슬림화 */
+  .s1-body {
+    gap: 6px;
+  }
+  .s1-track {
+    height: 46px;
+    border-radius: 8px;
+  }
+  .s1-sweet {
+    font-size: 9px;
+  }
+  .s1-marker {
+    width: 24px;
+    height: 15px;
+    font-size: 10px;
+  }
+  .s1-label {
+    display: none;
+  }
+  /* S2 / S4 / S6 바 슬림화 */
+  .s2-bar, .s4-bar, .s6-bar {
+    height: 16px;
+  }
+  .s6-wind {
+    font-size: 11px;
+  }
+  .s6-marker {
+    font-size: 14px;
+  }
+  /* S3 밧줄 슬림화 */
+  .s3-status {
+    font-size: 11.5px;
+  }
+  /* S5 로잉 슬림화 */
+  .s5-wrap {
+    gap: 8px;
+  }
+  .s5-wrap svg {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .s5-right {
+    gap: 4px;
+  }
+  .s5-phase {
+    font-size: 11.5px;
+  }
+  /* S7 런지 슬림화 */
+  .s7-lanes {
+    gap: 5px;
+  }
+  .s7-lane {
+    height: 32px;
+    border-radius: 7px;
+  }
+  .s7-note {
+    height: 15px;
+    font-size: 9.5px;
+  }
+  /* S8 월볼 슬림화 */
+  .s8-body {
+    gap: 8px;
+  }
+  .s8-ring-box {
+    width: 52px;
+    height: 52px;
+    border-radius: 10px;
+  }
+  .s8-sweet-ring {
+    width: 24px;
+    height: 24px;
+    border-width: 3px;
+  }
+  .s8-reps {
+    font-size: 9.5px;
+    bottom: 2px;
+  }
+  .s8-right {
+    gap: 4px;
+  }
+  .s8-phase {
+    font-size: 11.5px;
   }
 }
 
