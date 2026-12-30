@@ -13,7 +13,7 @@ const game = new JejuroxGame(canvas, {
   onStageChange: (seg, idx) => ui?.onStageChange(seg, idx),
   onHud: (data) => ui?.updateHud(data),
   onFeedback: (text, tone) => ui?.showFeedback(text, tone),
-  onTagFlash: (reason) => ui?.showTagFlash(reason),
+  onTagFlash: (reason, excellent = true) => ui?.showTagFlash(reason, excellent),
   onFinish: (summary) => ui?.renderFinish(summary),
 });
 

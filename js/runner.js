@@ -4,6 +4,7 @@ import { T, Q, ASSET_V, mat, tex, clamp, lerp, smooth } from './core.js';
 import { CAST, WHO, whoOf } from './cast.js';
 import { wearOf } from './wear.js';
 import { unpackRunner, unpackRunner2 } from './unpack-runner.js';
+import { getSoftShadowTexture } from './arena-textures.js';
 
 const ROOT = new URL('../assets/runner/', import.meta.url).href;
 const VQ = `?v=${ASSET_V}`;
@@ -476,17 +477,17 @@ export async function createRunner(whoId) {
     meshes.push(m);
   }
 
-  // 접지 그림자 원반 (초경량 soft blob shadow)
-  const shGeo = new T.CircleGeometry(0.46, 20);
+  // 러너 발밑 접지 그림자 (부드러운 방사형 그라데이션 텍스처 공유)
+  const shGeo = new T.PlaneGeometry(1.18, 1.18);
   shGeo.rotateX(-Math.PI / 2);
   const shMat = new T.MeshBasicMaterial({
-    color: 0x091015,
+    map: getSoftShadowTexture(),
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.85,
     depthWrite: false,
   });
   const blobShadow = new T.Mesh(shGeo, shMat);
-  blobShadow.position.y = 0.025;
+  blobShadow.position.y = 0.024;
   group.add(blobShadow);
 
   // 손/어깨에 붙이는 종목별 소품 (감귤 콘테이너, 화산송이 샌드백 등)
@@ -793,10 +794,18 @@ export async function createRunner(whoId) {
       pose = null,
       poseParam = 0,
       poseParam2 = 0,
+      tagTouch = 0,
+      tagSide = 1,
     }) {
       group.position.set(x, y, z);
       group.rotation.y = yaw;
       time += dt;
+
+      // 점프/공중 동작 시 접지 그림자 크기·투명도 보정
+      const airLift = pose === 'burpee' ? clamp(poseParam2, 0, 1) : 0;
+      blobShadow.position.y = 0.024 - airLift * 0.85;
+      blobShadow.scale.setScalar(1.0 - airLift * 0.28);
+      shMat.opacity = 0.86 - airLift * 0.35;
 
       const kSmooth = 1 - Math.exp(-dt * 8);
       vel += ((state === 'run' || pose === 'sledpush' || pose === 'carry' ? speed : 0) - vel) * kSmooth;
@@ -863,6 +872,16 @@ export async function createRunner(whoId) {
       }
 
       if (pose) applyStationPose(pose, poseParam, poseParam2);
+
+      // 3초 교대 연출 중 파트너 하이파이브/터치 팔 뻗기 오버레이
+      if (tagTouch > 0.02) {
+        const tAmt = clamp(tagTouch, 0, 1);
+        const A = tagSide >= 0 ? LG[1] : LG[0];
+        bend(A.ar, 1, 0, 0, -118 * tAmt * G2);
+        bend(A.ar, 0, 0, 1, -tagSide * 26 * tAmt * G2);
+        bend(A.fa, 1, 0, 0, -24 * tAmt * G2);
+        bend(b.Spine1, 0, 1, 0, -tagSide * 14 * tAmt * G2);
+      }
 
       // 접지 높이 보정 (최저 y >= 0)
       fk();

@@ -1,11 +1,21 @@
 // 한라산 백록담 물가 둘레형 특설 원형 트랙 + 오른편 8종목 넓은 데크 (단일 맵 재활용)
+// 3D 비주얼 레이어: 맑고 햇살 가득한 한라산 고산 경기장 (텍스처는 arena-textures.js로 분리)
 import { T, U, clamp, lerp } from './core.js';
+import {
+  getBasaltTexture,
+  getTrackTexture,
+  getWoodDeckTexture,
+  getAlpineGrassTexture,
+  getFloraTexture,
+  getTrackMarkTexture,
+  getSignTexture,
+} from './arena-textures.js';
 
 export const TRACK_RADIUS = 44.0;
 export const LANE_OFFSET = 2.25; // -1, 0, +1 레인 오프셋
 export const DECK_Y = 0.24;
 
-// 오른편 넓은 데크 위 8종목 구역 배치 (x=66~78, z=-38.5 ~ +38.5)
+// 오른편 넓은 데크 위 8종목 구역 배치 (x=62~68, z=-38.5 ~ +38.5)
 export const STATION_ZONES = [
   { id: 'S1', name: '한라 강풍 에르그', z: -38.5, x: 66, accent: 0x38d9f5, yaw: -Math.PI / 2 },
   { id: 'S2', name: '현무암 썰매 밀기', z: -27.5, x: 62, accent: 0xb6ff1a, yaw: Math.PI / 2 },
@@ -17,29 +27,79 @@ export const STATION_ZONES = [
   { id: 'S8', name: '한라봉 월볼 30개 피니시', z: 38.5, x: 68, accent: 0xffb422, yaw: Math.PI / 2 },
 ];
 
-// 단일 절차적 캔버스 텍스처로 데크 번호판/배너 생성 (외부 이미지 불필요, 중복 없음)
-function makeSignTexture(title, sub, bgHex, fgHex) {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 128;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = bgHex;
-  ctx.fillRect(0, 0, 256, 128);
-  ctx.strokeStyle = fgHex;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 240, 112);
-  ctx.fillStyle = fgHex;
-  ctx.font = 'bold 46px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(title, 128, 48);
-  ctx.fillStyle = '#f2f6f8';
-  ctx.font = '600 22px system-ui, sans-serif';
-  ctx.fillText(sub, 128, 92);
-  const tx = new T.CanvasTexture(cv);
-  tx.colorSpace = T.SRGBColorSpace;
-  tx.needsUpdate = true;
-  return tx;
+// 화구벽 바위 지오메트리: 현무암 능선 요철 + 버텍스 컬러 변주(하부 어두운 현무암 → 중부 이끼 → 상부 햇빛 능선)
+function buildCraterRockGeo() {
+  const geo = new T.IcosahedronGeometry(1, 2);
+  const pos = geo.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  const cTmp = new T.Color();
+  const cBase = new T.Color(0x3a424b);
+  const cMoss = new T.Color(0x5f7950);
+  const cRidge = new T.Color(0x9aa4ab);
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    // 층리/능선 요철 변형
+    const n1 = Math.sin(x * 4.3 + z * 3.1) * Math.cos(y * 5.2);
+    const n2 = Math.sin(y * 9.5 + x * 2.4) * 0.08;
+    const scale = 1.0 + n1 * 0.14 + n2;
+    x *= scale;
+    y *= 1.0 + n1 * 0.09;
+    z *= scale;
+    // 하단은 넓게 퍼지도록
+    if (y < 0) {
+      x *= 1.0 - y * 0.28;
+      z *= 1.0 - y * 0.28;
+    }
+    pos.setXYZ(i, x, y, z);
+
+    // 높이 & 방향 기반 버텍스 컬러 변주
+    const h01 = clamp(y * 0.5 + 0.5, 0, 1);
+    const mossMask = clamp(Math.sin(x * 3.7 - z * 2.9) * 0.5 + 0.5, 0, 1) * (1 - Math.abs(h01 - 0.45) * 1.6);
+    cTmp.copy(cBase).lerp(cRidge, Math.pow(h01, 1.35) * 0.82);
+    if (mossMask > 0) cTmp.lerp(cMoss, mossMask * 0.52);
+    cols[i * 3] = cTmp.r;
+    cols[i * 3 + 1] = cTmp.g;
+    cols[i * 3 + 2] = cTmp.b;
+  }
+  geo.setAttribute('color', new T.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 교차 평면(Cross-Plane) 식생 지오메트리 (억새/조릿대 군락용)
+function buildCrossPlaneGeo(w = 1.4, h = 1.35) {
+  const g1 = new T.PlaneGeometry(w, h);
+  g1.translate(0, h * 0.5, 0);
+  const g2 = g1.clone();
+  g2.rotateY(Math.PI / 3);
+  const g3 = g1.clone();
+  g3.rotateY((Math.PI * 2) / 3);
+
+  const geos = [g1, g2, g3];
+  const vertCount = geos.reduce((acc, g) => acc + g.attributes.position.count, 0);
+  const pos = new Float32Array(vertCount * 3);
+  const norm = new Float32Array(vertCount * 3);
+  const uv = new Float32Array(vertCount * 2);
+  const idx = [];
+  let vOff = 0;
+  for (const g of geos) {
+    pos.set(g.attributes.position.array, vOff * 3);
+    norm.set(g.attributes.normal.array, vOff * 3);
+    uv.set(g.attributes.uv.array, vOff * 2);
+    const gi = g.index.array;
+    for (let k = 0; k < gi.length; k++) idx.push(gi[k] + vOff);
+    vOff += g.attributes.position.count;
+    g.dispose();
+  }
+  const merged = new T.BufferGeometry();
+  merged.setAttribute('position', new T.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new T.BufferAttribute(norm, 3));
+  merged.setAttribute('uv', new T.BufferAttribute(uv, 2));
+  merged.setIndex(idx);
+  return merged;
 }
 
 export function createArena(scene) {
@@ -47,33 +107,38 @@ export function createArena(scene) {
   root.name = 'baengnokdam-arena';
   scene.add(root);
 
-  // 1. 조명 (시간대별 부드러운 보간: 아침 운해 → 정오 햇살 → 붉은 노을 골든아워)
-  const hemi = new T.HemisphereLight(0xbbe0ff, 0x3b423c, 1.05);
+  // 먼 화구벽에 은은한 푸른 고산 안개(FogExp2) 적용
+  const alpineFog = new T.FogExp2(0xc4dff5, 0.0034);
+  scene.fog = alpineFog;
+
+  // 1. 조명 (맑고 따뜻한 한라산 아침 햇살 + 부드러운 하늘/땅 반사광)
+  const hemi = new T.HemisphereLight(0xd8f0ff, 0x5c6e55, 1.25);
   root.add(hemi);
 
-  const sun = new T.DirectionalLight(0xfff1dc, 1.85);
-  sun.position.set(55, 72, 42);
+  const sun = new T.DirectionalLight(0xfff5e4, 2.25);
+  sun.position.set(62, 68, 42);
   root.add(sun);
 
-  const fill = new T.DirectionalLight(0x7fd4e8, 0.45);
-  fill.position.set(-60, 28, -40);
+  const fill = new T.DirectionalLight(0x9be2ff, 0.58);
+  fill.position.set(-60, 32, -44);
   root.add(fill);
 
-  // 2. 하늘 돔 (시간대별 컬러 + 태양 광륜 + 구름 띠 셰이더)
+  // 2. 맑은 한라산 고산 아침 하늘 돔 (그라데이션 + 다층 옅은 흰 구름 + 태양 광륜)
   const skyUniforms = {
     uSun: U.uSun,
     uT: U.uT,
-    uTop: { value: new T.Color(0x2d649e) },
-    uMid: { value: new T.Color(0x6faed6) },
-    uHor: { value: new T.Color(0xf3d9bf) },
-    uSunGlow: { value: new T.Color(0xffdfa8) },
-    uCloudCol: { value: new T.Color(0xfff8f0) },
-    uCloudAmt: { value: 0.58 },
+    uTop: { value: new T.Color(0x2d7bd6) },
+    uMid: { value: new T.Color(0x7bc7f5) },
+    uHor: { value: new T.Color(0xeef6fc) },
+    uSunGlow: { value: new T.Color(0xfff1c9) },
+    uCloudCol: { value: new T.Color(0xffffff) },
+    uCloudAmt: { value: 0.68 },
   };
-  const skyGeo = new T.SphereGeometry(320, 28, 16);
+  const skyGeo = new T.SphereGeometry(340, 32, 20);
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
+    fog: false,
     uniforms: skyUniforms,
     vertexShader: `
       varying vec3 vDir;
@@ -86,33 +151,43 @@ export function createArena(scene) {
       uniform float uT, uCloudAmt;
       varying vec3 vDir;
       void main() {
-        float y = clamp(vDir.y, -0.1, 1.0);
-        vec3 col = mix(uHor, uMid, smoothstep(0.0, 0.34, y));
-        col = mix(col, uTop, smoothstep(0.30, 0.90, y));
-        float sd = max(dot(normalize(vDir), normalize(uSun)), 0.0);
-        float sunGlow = pow(sd, 28.0) * 0.72 + pow(sd, 220.0) * 1.1;
+        vec3 d = normalize(vDir);
+        float y = clamp(d.y, -0.08, 1.0);
+        vec3 col = mix(uHor, uMid, smoothstep(-0.02, 0.30, y));
+        col = mix(col, uTop, smoothstep(0.24, 0.85, y));
+
+        // 따뜻한 태양 광륜 & 태양 원반
+        float sd = max(dot(d, normalize(uSun)), 0.0);
+        float sunGlow = pow(sd, 16.0) * 0.42 + pow(sd, 96.0) * 0.65 + pow(sd, 420.0) * 1.25;
         col += uSunGlow * sunGlow;
-        // 한라산 능선 위 구름 띠 & 운해 결
-        float cl = sin(vDir.x * 5.2 + uT * 0.045) * cos(vDir.z * 4.4 - uT * 0.035)
-                 + 0.45 * sin((vDir.x + vDir.z) * 9.0 + uT * 0.06);
-        float cloudBand = smoothstep(0.01, 0.22, y) * (1.0 - smoothstep(0.26, 0.58, y));
-        col = mix(col, uCloudCol, smoothstep(0.15, 0.85, cl) * cloudBand * uCloudAmt);
+
+        // 옅고 자연스러운 한라산 고산 흰 구름 (2옥타브 부드러운 스카이 클라우드)
+        vec2 p = d.xz / (max(d.y, 0.14) + 0.18);
+        float c1 = sin(p.x * 1.35 + uT * 0.028) * cos(p.y * 1.18 - uT * 0.022);
+        float c2 = sin((p.x * 2.4 - p.y * 1.9) + uT * 0.04) * 0.55;
+        float c3 = cos((p.x * 3.8 + p.y * 3.1) - uT * 0.03) * 0.25;
+        float cl = c1 + c2 + c3;
+        float cloudBand = smoothstep(0.03, 0.18, y) * (1.0 - smoothstep(0.55, 0.92, y));
+        float cloudMask = smoothstep(0.18, 1.05, cl) * cloudBand * uCloudAmt;
+        col = mix(col, uCloudCol, clamp(cloudMask * 0.72, 0.0, 0.78));
+
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
   root.add(new T.Mesh(skyGeo, skyMat));
 
-  // 아침 운해(Sea of Clouds) 띠: 분화구 능선 아래로 부드럽게 퍼지는 반투명 안개 커튼
+  // 은은한 고산 아침 운해 띠 (화구벽 너머로 흐르는 옅은 안개)
   const mistUniforms = {
     uT: U.uT,
-    uCol: { value: new T.Color(0xf6f9fc) },
-    uAlpha: { value: 0.42 },
+    uCol: { value: new T.Color(0xf6fbff) },
+    uAlpha: { value: 0.34 },
   };
-  const mistGeo = new T.CylinderGeometry(86, 62, 13, 64, 4, true);
+  const mistGeo = new T.CylinderGeometry(92, 66, 12, 64, 3, true);
   const mistMat = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
+    fog: false,
     uniforms: mistUniforms,
     vertexShader: `
       varying vec3 vW;
@@ -131,28 +206,29 @@ export function createArena(scene) {
       void main() {
         float vFade = sin(vUv.y * 3.14159265);
         vFade *= vFade;
-        float w1 = 0.5 + 0.5 * sin(vW.x * 0.065 + uT * 0.32) * cos(vW.z * 0.058 - uT * 0.25);
-        float w2 = 0.5 + 0.5 * sin((vW.x - vW.z) * 0.09 + uT * 0.42);
-        float a = vFade * (0.28 + 0.72 * w1 * w2) * uAlpha;
+        float w1 = 0.5 + 0.5 * sin(vW.x * 0.055 + uT * 0.25) * cos(vW.z * 0.05 - uT * 0.20);
+        float w2 = 0.5 + 0.5 * sin((vW.x - vW.z) * 0.08 + uT * 0.35);
+        float a = vFade * (0.25 + 0.75 * w1 * w2) * uAlpha;
         if (a < 0.01) discard;
         gl_FragColor = vec4(uCol, a);
       }`,
   });
   const mistMesh = new T.Mesh(mistGeo, mistMat);
-  mistMesh.position.y = 7.2;
+  mistMesh.position.y = 7.8;
   root.add(mistMesh);
 
-  // 3. 백록담 화구호 물 (중앙 원형 호수, r = 34.5m — 시간대 반사 연동)
+  // 3. 백록담 화구호 물결 셰이더 (청록~에메랄드 그라데이션 + 햇살 반짝임 + 잔잔한 다층 파문)
   const lakeUniforms = {
     uT: U.uT,
     uCam: U.uCam,
     uSun: U.uSun,
-    uRefl: { value: new T.Color(0x9fc8de) },
-    uSpec: { value: new T.Color(0xfff1d8) },
+    uRefl: { value: new T.Color(0x9ed8f5) },
+    uSpec: { value: new T.Color(0xfff6dc) },
   };
-  const lakeGeo = new T.CircleGeometry(35.0, 64);
+  const lakeGeo = new T.CircleGeometry(35.2, 72);
   lakeGeo.rotateX(-Math.PI / 2);
   const lakeMat = new T.ShaderMaterial({
+    fog: false,
     uniforms: lakeUniforms,
     vertexShader: `
       varying vec3 vWorld;
@@ -170,36 +246,64 @@ export function createArena(scene) {
       varying vec2 vUv;
       void main() {
         float dist = length(vWorld.xz);
-        float rim = smoothstep(23.0, 34.5, dist);
-        // 잔잔한 백록담 수면 물결
-        float w1 = sin(vWorld.x * 0.42 + uT * 1.15) * cos(vWorld.z * 0.38 - uT * 0.9);
-        float w2 = sin((vWorld.x - vWorld.z) * 0.72 + uT * 1.6);
-        vec3 N = normalize(vec3((w1 + w2) * 0.035, 1.0, (w1 - w2) * 0.035));
+        float rim = smoothstep(14.0, 34.8, dist);
+        float edge = smoothstep(28.5, 34.8, dist);
+
+        // 3중 잔잔한 수면 물결 파문
+        float w1 = sin(vWorld.x * 0.45 + uT * 1.10) * cos(vWorld.z * 0.40 - uT * 0.85);
+        float w2 = sin((vWorld.x * 0.72 - vWorld.z * 0.64) + uT * 1.55) * 0.65;
+        float w3 = cos((vWorld.x * 1.45 + vWorld.z * 1.32) - uT * 2.10) * 0.35;
+        float nx = (w1 + w2 + w3) * 0.042;
+        float nz = (w1 - w2 + w3 * 0.7) * 0.042;
+        vec3 N = normalize(vec3(nx, 1.0, nz));
+
         vec3 V = normalize(uCam - vWorld);
-        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.8);
-        vec3 deepCol = vec3(0.05, 0.29, 0.36);
-        vec3 shallowCol = vec3(0.11, 0.56, 0.54);
-        vec3 col = mix(deepCol, shallowCol, rim * 0.85);
-        col = mix(col, uRefl, fres * 0.62);
-        vec3 H = normalize(V + normalize(uSun));
-        float spec = pow(max(dot(N, H), 0.0), 72.0);
-        col += uSpec * spec * 0.85;
-        // 물가 하얀 거품 띠
-        float foam = smoothstep(32.8, 34.3, dist + sin(uT * 2.0 + atan(vWorld.z, vWorld.x) * 14.0) * 0.35);
-        col = mix(col, mix(vec3(0.84, 0.92, 0.93), uSpec, 0.22), foam * 0.55);
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+
+        // 맑은 청록(깊은 중앙) → 에메랄드 → 얕은 아쿠아 물가 그라데이션
+        vec3 deepTeal = vec3(0.05, 0.42, 0.56);
+        vec3 midEmerald = vec3(0.09, 0.66, 0.64);
+        vec3 shallowAqua = vec3(0.24, 0.80, 0.74);
+        vec3 col = mix(deepTeal, midEmerald, rim);
+        col = mix(col, shallowAqua, edge * 0.75);
+
+        // 맑은 하늘 반사
+        col = mix(col, uRefl, fres * 0.55);
+
+        // 햇살 반짝임 (넓은 반사 + 미세 스파클 글린트)
+        vec3 L = normalize(uSun);
+        vec3 H = normalize(V + L);
+        float specBroad = pow(max(dot(N, H), 0.0), 48.0);
+        float glint = pow(max(dot(N, H), 0.0), 240.0) * (0.75 + 0.5 * sin(vWorld.x * 3.1 + vWorld.z * 2.7 + uT * 4.5));
+        col += uSpec * (specBroad * 0.55 + glint * 1.35);
+
+        // 물가 잔잔한 하얀 물거품 띠
+        float waveShore = sin(uT * 1.9 + atan(vWorld.z, vWorld.x) * 16.0) * 0.32;
+        float foam = smoothstep(33.1, 34.6, dist + waveShore);
+        col = mix(col, mix(vec3(0.90, 0.97, 0.98), uSpec, 0.18), foam * 0.62);
+
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
   const lake = new T.Mesh(lakeGeo, lakeMat);
-  lake.position.y = -0.35;
+  lake.position.y = -0.34;
   root.add(lake);
 
-  // 4. 바닥 지형 (현무암 물가 경사 + 바깥 한라산 초지/화산석 대지)
-  const basaltMat = new T.MeshStandardMaterial({ color: 0x343a40, roughness: 0.92, metalness: 0.05 });
-  const turfMat = new T.MeshStandardMaterial({ color: 0x3d5e3a, roughness: 0.95 });
-  const alpineGrassMat = new T.MeshStandardMaterial({ color: 0x4b6c41, roughness: 0.93 });
+  // 4. 바닥 지형 (현무암 물가 경사 + 한라산 고산 초지)
+  const basaltTex = getBasaltTexture(3, 3);
+  const basaltMat = new T.MeshStandardMaterial({
+    map: basaltTex,
+    color: 0xb8c0c8,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const alpineGrassMat = new T.MeshStandardMaterial({
+    map: getAlpineGrassTexture(),
+    color: 0xdce8d2,
+    roughness: 0.94,
+  });
 
-  // 물가 경사면 (r=33.5 ~ 39.8)
+  // 물가 경사면 (r=33.2 ~ 40.0)
   const shoreGeo = new T.RingGeometry(33.2, 40.0, 64, 2);
   shoreGeo.rotateX(-Math.PI / 2);
   const sPos = shoreGeo.attributes.position;
@@ -210,128 +314,282 @@ export function createArena(scene) {
   shoreGeo.computeVertexNormals();
   root.add(new T.Mesh(shoreGeo, basaltMat));
 
-  // 외곽 고지대 바닥
-  const outerGround = new T.Mesh(new T.RingGeometry(48.0, 220, 64), alpineGrassMat);
+  // 외곽 고산 초지 바닥
+  const outerGround = new T.Mesh(new T.RingGeometry(48.0, 230, 64), alpineGrassMat);
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.y = -0.08;
   root.add(outerGround);
 
-  // 5. 백록담 화구벽 (서/북/남쪽을 감싸는 웅장한 한라산 분화구 능선)
+  // 5. 백록담 화구벽 & 식생 (현무암 층리/이끼 화구벽 + 제주 억새·조릿대 + 구상나무 군락)
   const rimGroup = new T.Group();
-  const rockGeo = new T.DodecahedronGeometry(1, 1);
-  const cliffMat = new T.MeshStandardMaterial({ color: 0x3b4148, roughness: 0.94, flatShading: true });
-  const mossCliffMat = new T.MeshStandardMaterial({ color: 0x4c5d47, roughness: 0.95, flatShading: true });
+  const craterRockGeo = buildCraterRockGeo();
+  const cliffMat = new T.MeshStandardMaterial({
+    map: getBasaltTexture(2, 2),
+    color: 0xd0d8de,
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
 
-  const cliffCount = 46;
-  const cliffInst = new T.InstancedMesh(rockGeo, cliffMat, cliffCount);
+  const cliffCount = 48;
+  const cliffInst = new T.InstancedMesh(craterRockGeo, cliffMat, cliffCount);
   const dummy = new T.Object3D();
   for (let i = 0; i < cliffCount; i++) {
-    // 오른편 데크(+x, angle ~ 0)는 시야를 트이게 낮추고 서/북/남쪽에 웅장한 화구벽 배치
     const ang = (i / cliffCount) * Math.PI * 2;
-    const eastGap = Math.max(0, Math.cos(ang)); // +x 방향
-    const dist = eastGap > 0.55 ? 112 + eastGap * 18 : 74 + (i % 4) * 7;
-    const h = eastGap > 0.55 ? 7 + (i % 3) * 2.5 : 18 + Math.sin(ang * 3 + 1) * 7 + (i % 5) * 3.2;
-    const w = 13 + (i % 4) * 3.8;
-    dummy.position.set(Math.cos(ang) * dist, h * 0.42 - 2, Math.sin(ang) * dist);
-    dummy.scale.set(w, h, w * 0.85);
-    dummy.rotation.set((i % 3) * 0.2, ang + i * 0.4, (i % 2) * 0.15);
+    const eastGap = Math.max(0, Math.cos(ang)); // +x 데크 방향은 낮고 트이게
+    const dist = eastGap > 0.52 ? 116 + eastGap * 20 : 75 + (i % 4) * 7.5;
+    const h = eastGap > 0.52 ? 7.5 + (i % 3) * 2.5 : 19 + Math.sin(ang * 3 + 1.1) * 7.5 + (i % 5) * 3.4;
+    const w = 14 + (i % 4) * 4.0;
+    dummy.position.set(Math.cos(ang) * dist, h * 0.42 - 2.2, Math.sin(ang) * dist);
+    dummy.scale.set(w, h, w * 0.86);
+    dummy.rotation.set((i % 3) * 0.16, ang + i * 0.45, (i % 2) * 0.12);
     dummy.updateMatrix();
     cliffInst.setMatrixAt(i, dummy.matrix);
   }
   cliffInst.instanceMatrix.needsUpdate = true;
   rimGroup.add(cliffInst);
 
-  // 물가 주변 현무암 바위(돌무더기) 28개 인스턴싱
-  const shoreRocks = new T.InstancedMesh(rockGeo, mossCliffMat, 28);
-  for (let i = 0; i < 28; i++) {
-    const ang = (i / 28) * Math.PI * 2 + 0.12;
-    const r = 35.8 + (i % 3) * 1.1;
-    const s = 0.7 + (i % 4) * 0.42;
-    dummy.position.set(Math.cos(ang) * r, -0.15 + s * 0.25, Math.sin(ang) * r);
-    dummy.scale.set(s * 1.3, s * 0.75, s);
-    dummy.rotation.set(0, ang * 2, 0);
+  // 물가 주변 자연스러운 현무암 바위(32개)
+  const shoreRocks = new T.InstancedMesh(craterRockGeo, cliffMat, 32);
+  for (let i = 0; i < 32; i++) {
+    const ang = (i / 32) * Math.PI * 2 + 0.11;
+    const r = 35.6 + (i % 3) * 1.15;
+    const s = 0.65 + (i % 4) * 0.36;
+    dummy.position.set(Math.cos(ang) * r, -0.16 + s * 0.22, Math.sin(ang) * r);
+    dummy.scale.set(s * 1.35, s * 0.62, s * 1.05);
+    dummy.rotation.set((i % 2) * 0.1, ang * 2.1, (i % 3) * 0.08);
     dummy.updateMatrix();
     shoreRocks.setMatrixAt(i, dummy.matrix);
   }
   shoreRocks.instanceMatrix.needsUpdate = true;
   rimGroup.add(shoreRocks);
 
-  // 한라산 구상나무(소나무) 32그루 인스턴싱
-  const treeCone = new T.ConeGeometry(1.5, 4.2, 6);
-  const treeMat = new T.MeshStandardMaterial({ color: 0x264830, roughness: 0.9, flatShading: true });
-  const trees = new T.InstancedMesh(treeCone, treeMat, 32);
-  let ti = 0;
-  for (let i = 0; i < 42 && ti < 32; i++) {
-    const ang = (i / 42) * Math.PI * 2;
-    if (Math.cos(ang) > 0.32 && Math.abs(Math.sin(ang)) < 0.88) continue; // 데크 자리 비움
-    const r = 54 + (i % 4) * 4.5;
-    const sc = 0.85 + (i % 3) * 0.32;
-    dummy.position.set(Math.cos(ang) * r, 2.0 * sc, Math.sin(ang) * r);
-    dummy.scale.set(sc, sc * 1.1, sc);
-    dummy.rotation.set(0, i, 0);
-    dummy.updateMatrix();
-    trees.setMatrixAt(ti++, dummy.matrix);
+  // 한라산 구상나무(Abies koreana) 군락: 갈색 줄기 + 3단 층진 침엽수 실루엣
+  const firPositions = [];
+  for (let i = 0; i < 56; i++) {
+    const ang = (i / 56) * Math.PI * 2 + (i % 3) * 0.03;
+    if (Math.cos(ang) > 0.28 && Math.abs(Math.sin(ang)) < 0.90) continue; // 데크 자리 비움
+    const r = 53.5 + (i % 5) * 4.2;
+    const sc = 0.8 + (i % 4) * 0.24;
+    firPositions.push({ x: Math.cos(ang) * r, z: Math.sin(ang) * r, sc, rot: i * 1.3 });
   }
-  trees.count = ti;
-  trees.instanceMatrix.needsUpdate = true;
-  rimGroup.add(trees);
+  const firN = firPositions.length;
+  const trunkMat = new T.MeshStandardMaterial({ color: 0x5c4330, roughness: 0.95 });
+  const firMat1 = new T.MeshStandardMaterial({ color: 0x2f5e3b, roughness: 0.88, flatShading: true });
+  const firMat2 = new T.MeshStandardMaterial({ color: 0x3b7247, roughness: 0.86, flatShading: true });
+  const firMat3 = new T.MeshStandardMaterial({ color: 0x4b8653, roughness: 0.84, flatShading: true });
+
+  const firTrunks = new T.InstancedMesh(new T.CylinderGeometry(0.16, 0.28, 1.8, 6), trunkMat, firN);
+  const firTier1 = new T.InstancedMesh(new T.ConeGeometry(1.75, 2.3, 7), firMat1, firN);
+  const firTier2 = new T.InstancedMesh(new T.ConeGeometry(1.32, 2.0, 7), firMat2, firN);
+  const firTier3 = new T.InstancedMesh(new T.ConeGeometry(0.84, 1.65, 7), firMat3, firN);
+
+  firPositions.forEach((p, idx) => {
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.scale.set(p.sc, p.sc, p.sc);
+    dummy.position.set(p.x, 0.85 * p.sc, p.z);
+    dummy.updateMatrix();
+    firTrunks.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(p.x, 2.15 * p.sc, p.z);
+    dummy.updateMatrix();
+    firTier1.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(p.x, 3.35 * p.sc, p.z);
+    dummy.updateMatrix();
+    firTier2.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(p.x, 4.35 * p.sc, p.z);
+    dummy.updateMatrix();
+    firTier3.setMatrixAt(idx, dummy.matrix);
+  });
+  for (const m of [firTrunks, firTier1, firTier2, firTier3]) {
+    m.instanceMatrix.needsUpdate = true;
+    rimGroup.add(m);
+  }
+
+  // 제주 억새(Eulalia) 군락 (트랙 외곽 및 물가 능선)
+  const floraGeo = buildCrossPlaneGeo(1.75, 1.65);
+  const eulaliaMat = new T.MeshStandardMaterial({
+    map: getFloraTexture('eulalia'),
+    alphaTest: 0.32,
+    side: T.DoubleSide,
+    roughness: 0.92,
+  });
+  const eulaliaSpots = [];
+  for (let i = 0; i < 88; i++) {
+    const ang = (i / 88) * Math.PI * 2 + (i % 5) * 0.02;
+    const isInner = i % 3 === 0;
+    if (!isInner && Math.cos(ang) > 0.34 && Math.abs(Math.sin(ang)) < 0.88) continue;
+    const r = isInner ? 38.0 + (i % 2) * 1.1 : 49.6 + (i % 4) * 2.1;
+    const sc = isInner ? 0.72 + (i % 3) * 0.14 : 0.92 + (i % 3) * 0.24;
+    eulaliaSpots.push({ x: Math.cos(ang) * r, z: Math.sin(ang) * r, sc, rot: i * 0.9 });
+  }
+  const eulaliaInst = new T.InstancedMesh(floraGeo, eulaliaMat, eulaliaSpots.length);
+  eulaliaSpots.forEach((p, idx) => {
+    dummy.position.set(p.x, -0.05, p.z);
+    dummy.scale.set(p.sc, p.sc, p.sc);
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.updateMatrix();
+    eulaliaInst.setMatrixAt(idx, dummy.matrix);
+  });
+  eulaliaInst.instanceMatrix.needsUpdate = true;
+  rimGroup.add(eulaliaInst);
+
+  // 제주 조릿대(Sasa) 군락 (구상나무 아래 & 트랙 바깥 경사)
+  const sasaGeo = buildCrossPlaneGeo(1.55, 1.05);
+  const sasaMat = new T.MeshStandardMaterial({
+    map: getFloraTexture('sasa'),
+    alphaTest: 0.32,
+    side: T.DoubleSide,
+    roughness: 0.9,
+  });
+  const sasaSpots = [];
+  for (let i = 0; i < 76; i++) {
+    const ang = (i / 76) * Math.PI * 2 + 0.04;
+    if (Math.cos(ang) > 0.32 && Math.abs(Math.sin(ang)) < 0.88) continue;
+    const r = 50.8 + (i % 5) * 2.6;
+    const sc = 0.85 + (i % 3) * 0.22;
+    sasaSpots.push({ x: Math.cos(ang) * r, z: Math.sin(ang) * r, sc, rot: i * 1.4 });
+  }
+  const sasaInst = new T.InstancedMesh(sasaGeo, sasaMat, sasaSpots.length);
+  sasaSpots.forEach((p, idx) => {
+    dummy.position.set(p.x, -0.06, p.z);
+    dummy.scale.set(p.sc, p.sc, p.sc);
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.updateMatrix();
+    sasaInst.setMatrixAt(idx, dummy.matrix);
+  });
+  sasaInst.instanceMatrix.needsUpdate = true;
+  rimGroup.add(sasaInst);
+
   root.add(rimGroup);
 
-  // 6. 백록담 물가 둘레 특설 원형 트랙 (R = 44m, 폭 8.4m, 3레인)
-  const trackMat = new T.MeshStandardMaterial({ color: 0xc24c2d, roughness: 0.78 });
-  const trackMesh = new T.Mesh(new T.RingGeometry(TRACK_RADIUS - 4.2, TRACK_RADIUS + 4.2, 96), trackMat);
+  // 6. 백록담 물가 둘레 특설 원형 트랙 (R = 44m, 폭 8.4m, 우레탄 미세 질감 + 선명한 레인선 + 거리 표식)
+  const trackMat = new T.MeshStandardMaterial({
+    map: getTrackTexture(),
+    color: 0xffffff,
+    roughness: 0.76,
+  });
+  const trackMesh = new T.Mesh(new T.RingGeometry(TRACK_RADIUS - 4.2, TRACK_RADIUS + 4.2, 112), trackMat);
   trackMesh.rotation.x = -Math.PI / 2;
   trackMesh.position.y = 0.01;
   root.add(trackMesh);
 
-  // 레인 흰색 라인 (4개 링)
-  const lineMat = new T.MeshBasicMaterial({ color: 0xf4f7f8 });
-  for (const dr of [-3.6, -1.12, 1.12, 3.6]) {
+  // 선명한 레인 흰색 라인 (4개 링)
+  const lineMat = new T.MeshBasicMaterial({ color: 0xf8fbfc });
+  for (const dr of [-3.65, -1.18, 1.18, 3.65]) {
     const r = TRACK_RADIUS + dr;
-    const l = new T.Mesh(new T.RingGeometry(r - 0.06, r + 0.06, 96), lineMat);
+    const l = new T.Mesh(new T.RingGeometry(r - 0.075, r + 0.075, 112), lineMat);
     l.rotation.x = -Math.PI / 2;
-    l.position.y = 0.02;
+    l.position.y = 0.022;
     root.add(l);
   }
 
-  // 트랙 내외곽 현무암 경계석
-  const curbIn = new T.Mesh(new T.TorusGeometry(TRACK_RADIUS - 4.25, 0.16, 8, 96), basaltMat);
+  // 트랙 거리 표식 데칼 (START, 50m, 100m, 150m, 200m, 250m)
+  const trackMarks = [
+    { dist: 0, label: 'START' },
+    { dist: 50, label: '50m' },
+    { dist: 100, label: '100m' },
+    { dist: 150, label: '150m' },
+    { dist: 200, label: '200m' },
+    { dist: 250, label: '250m' },
+  ];
+  const markGeo = new T.PlaneGeometry(5.2, 2.5);
+  markGeo.rotateX(-Math.PI / 2);
+  for (const mk of trackMarks) {
+    // 각 구간은 angle = -arcSpan → 0 으로 달리므로 0이 START/FINISH, 역방향으로 거리 표식 배치
+    const ang = -mk.dist / TRACK_RADIUS;
+    const m = new T.Mesh(
+      markGeo,
+      new T.MeshBasicMaterial({
+        map: getTrackMarkTexture(mk.label),
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    m.position.set(Math.cos(ang) * TRACK_RADIUS, 0.028, Math.sin(ang) * TRACK_RADIUS);
+    // 트랙 진행 방향(접선)에 맞게 회전
+    m.rotation.y = Math.atan2(-Math.sin(ang), Math.cos(ang));
+    root.add(m);
+  }
+
+  // 트랙 내외곽 현무암 경계석 + 제주 돌블록 포인트
+  const curbIn = new T.Mesh(new T.TorusGeometry(TRACK_RADIUS - 4.28, 0.19, 8, 112), basaltMat);
   curbIn.rotation.x = Math.PI / 2;
-  curbIn.position.y = 0.08;
+  curbIn.position.y = 0.09;
   root.add(curbIn);
-  const curbOut = new T.Mesh(new T.TorusGeometry(TRACK_RADIUS + 4.25, 0.16, 8, 96), basaltMat);
+  const curbOut = new T.Mesh(new T.TorusGeometry(TRACK_RADIUS + 4.28, 0.19, 8, 112), basaltMat);
   curbOut.rotation.x = Math.PI / 2;
-  curbOut.position.y = 0.08;
+  curbOut.position.y = 0.09;
   root.add(curbOut);
 
-  // 동쪽 스타트/피니시 & 교대 아치 (angle = 0, x = +44, z = 0)
+  // 트랙 외곽 현무암 경계석 블록 (돌담 포인트)
+  const curbBlockGeo = new T.BoxGeometry(0.45, 0.34, 1.35);
+  const curbBlockCount = 48;
+  const curbBlocks = new T.InstancedMesh(curbBlockGeo, basaltMat, curbBlockCount);
+  let cbi = 0;
+  for (let i = 0; i < curbBlockCount; i++) {
+    const ang = (i / curbBlockCount) * Math.PI * 2;
+    if (Math.abs(ang) < 0.22 || Math.abs(ang - Math.PI * 2) < 0.22) continue; // 데크 브리지 입구 비움
+    const r = TRACK_RADIUS + 4.55;
+    dummy.position.set(Math.cos(ang) * r, 0.15, Math.sin(ang) * r);
+    dummy.scale.set(1, 0.9 + (i % 3) * 0.15, 1);
+    dummy.rotation.set(0, -ang, 0);
+    dummy.updateMatrix();
+    curbBlocks.setMatrixAt(cbi++, dummy.matrix);
+  }
+  curbBlocks.count = cbi;
+  curbBlocks.instanceMatrix.needsUpdate = true;
+  root.add(curbBlocks);
+
+  // 동쪽 스타트/피니시 & 교대 아치 (깔끔한 화이트/현무암/감귤 포인트 게이트)
   const archGroup = new T.Group();
   archGroup.position.set(TRACK_RADIUS, 0, 0);
-  const pillarGeo = new T.BoxGeometry(0.65, 5.2, 0.65);
-  const darkMetal = new T.MeshStandardMaterial({ color: 0x1a2128, roughness: 0.45, metalness: 0.5 });
-  const orangeGlow = new T.MeshStandardMaterial({ color: 0xff7a18, emissive: 0x7a3204, roughness: 0.4 });
-  const pLeft = new T.Mesh(pillarGeo, darkMetal);
-  pLeft.position.set(-4.3, 2.6, 0);
-  const pRight = new T.Mesh(pillarGeo, darkMetal);
-  pRight.position.set(4.3, 2.6, 0);
-  const bannerTex = makeSignTexture('JEJUROX', 'HALLASAN DOUBLES', '#121920', '#ff8c24');
+  const darkMetal = new T.MeshStandardMaterial({ color: 0x202a33, roughness: 0.42, metalness: 0.45 });
+  const cleanWhite = new T.MeshStandardMaterial({ color: 0xf0f4f7, roughness: 0.48, metalness: 0.15 });
+  const orangeGlow = new T.MeshStandardMaterial({ color: 0xff7a18, emissive: 0x6b2c04, roughness: 0.38 });
+
+  const pillarGeo = new T.BoxGeometry(0.62, 5.4, 0.62);
+  const pLeft = new T.Mesh(pillarGeo, cleanWhite);
+  pLeft.position.set(-4.4, 2.7, 0);
+  const pRight = new T.Mesh(pillarGeo, cleanWhite);
+  pRight.position.set(4.4, 2.7, 0);
+  const baseGeo = new T.BoxGeometry(1.0, 0.55, 1.0);
+  const bLeft = new T.Mesh(baseGeo, darkMetal);
+  bLeft.position.set(-4.4, 0.28, 0);
+  const bRight = new T.Mesh(baseGeo, darkMetal);
+  bRight.position.set(4.4, 0.28, 0);
+  const accentStripeGeo = new T.BoxGeometry(0.68, 0.42, 0.68);
+  const aLeft = new T.Mesh(accentStripeGeo, orangeGlow);
+  aLeft.position.set(-4.4, 3.85, 0);
+  const aRight = new T.Mesh(accentStripeGeo, orangeGlow);
+  aRight.position.set(4.4, 3.85, 0);
+
+  const bannerTex = getSignTexture('JEJUROX', 'HALLASAN DOUBLES', '#15202b', '#ff8c24');
   const banner = new T.Mesh(
-    new T.BoxGeometry(9.4, 1.35, 0.55),
-    new T.MeshStandardMaterial({ map: bannerTex, roughness: 0.4 })
+    new T.BoxGeometry(9.6, 1.45, 0.52),
+    new T.MeshStandardMaterial({ map: bannerTex, roughness: 0.38 })
   );
-  banner.position.set(0, 5.1, 0);
-  archGroup.add(pLeft, pRight, banner);
+  banner.position.set(0, 5.25, 0);
+  const topCap = new T.Mesh(new T.BoxGeometry(9.9, 0.16, 0.66), orangeGlow);
+  topCap.position.set(0, 6.02, 0);
+  archGroup.add(pLeft, pRight, bLeft, bRight, aLeft, aRight, banner, topCap);
   root.add(archGroup);
 
-  // 7. 오른편 넓은 특설 데크 (8종목 구역 배치: x=52~86, z=-45~+45)
+  // 7. 오른편 넓은 특설 데크 (8종목 구역 배치: x=52~88, z=-46~+46)
   const deckGroup = new T.Group();
-  const woodMat = new T.MeshStandardMaterial({ color: 0x8b6748, roughness: 0.84 });
+  const woodMat = new T.MeshStandardMaterial({
+    map: getWoodDeckTexture(),
+    color: 0xf0e6d8,
+    roughness: 0.8,
+  });
   const deckSlab = new T.Mesh(new T.BoxGeometry(36, 0.48, 92), woodMat);
   deckSlab.position.set(70, DECK_Y - 0.24, 0);
   deckGroup.add(deckSlab);
 
   // 데크 테두리 현무암 프레임
-  const deckFrame = new T.Mesh(new T.BoxGeometry(36.8, 0.34, 92.8), basaltMat);
+  const deckFrame = new T.Mesh(new T.BoxGeometry(36.9, 0.36, 92.9), basaltMat);
   deckFrame.position.set(70, DECK_Y - 0.32, 0);
   deckGroup.add(deckFrame);
 
@@ -340,10 +598,16 @@ export function createArena(scene) {
   bridge.position.set(50.2, 0.12, 0);
   deckGroup.add(bridge);
 
-  // 8종목 구역별 바닥 매트 + 기둥 사인 + 인터랙티브 3D 소품
+  // 8종목 구역별 바닥 매트 + 4면 컬러 테두리 + 정돈된 안내판 + 인터랙티브 3D 소품
   const stationProps = {};
-  const turfStripMat = new T.MeshStandardMaterial({ color: 0x20352a, roughness: 0.9 });
-  const matDark = new T.MeshStandardMaterial({ color: 0x1b232a, roughness: 0.82 });
+  const turfStripMat = new T.MeshStandardMaterial({ color: 0x264435, roughness: 0.88 });
+  const matDark = new T.MeshStandardMaterial({ color: 0x222c35, roughness: 0.8 });
+  const cheerZoneMat = new T.MeshBasicMaterial({
+    color: 0xffd166,
+    transparent: true,
+    opacity: 0.38,
+    side: T.DoubleSide,
+  });
 
   STATION_ZONES.forEach((zone, idx) => {
     const zg = new T.Group();
@@ -354,32 +618,45 @@ export function createArena(scene) {
     pad.position.set(6, 0.025, 0);
     zg.add(pad);
 
-    // 구역 컬러 악센트 바
+    // 구역 4면 컬러 테두리 프레임 (시인성 강화)
     const accentMat = new T.MeshStandardMaterial({
       color: zone.accent,
       emissive: zone.accent,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.28,
       roughness: 0.35,
     });
-    const strip = new T.Mesh(new T.BoxGeometry(20, 0.06, 0.22), accentMat);
-    strip.position.set(6, 0.04, -4.05);
-    zg.add(strip);
+    const stripFront = new T.Mesh(new T.BoxGeometry(20.2, 0.065, 0.22), accentMat);
+    stripFront.position.set(6, 0.04, -4.1);
+    const stripBack = new T.Mesh(new T.BoxGeometry(20.2, 0.065, 0.22), accentMat);
+    stripBack.position.set(6, 0.04, 4.1);
+    const stripLeft = new T.Mesh(new T.BoxGeometry(0.22, 0.065, 8.2), accentMat);
+    stripLeft.position.set(-4.0, 0.04, 0);
+    const stripRight = new T.Mesh(new T.BoxGeometry(0.22, 0.065, 8.2), accentMat);
+    stripRight.position.set(16.0, 0.04, 0);
+    zg.add(stripFront, stripBack, stripLeft, stripRight);
 
-    // 구역 번호 표지판 파일런
-    const signTex = makeSignTexture(zone.id, zone.name.slice(0, 8), '#141c24', '#' + zone.accent.toString(16).padStart(6, '0'));
-    const pylon = new T.Mesh(new T.BoxGeometry(0.28, 2.5, 0.28), darkMetal);
-    pylon.position.set(-4.6, 1.25, -3.5);
+    // 파트너 응원 구역 마커 (구역 옆쪽 밝은 원형/라인 표시)
+    const cheerPad = new T.Mesh(new T.RingGeometry(0.55, 0.72, 24), cheerZoneMat);
+    cheerPad.rotation.x = -Math.PI / 2;
+    cheerPad.position.set(-0.6, 0.058, -2.35);
+    zg.add(cheerPad);
+
+    // 구역 번호 안내판 파일런 (더블 기둥 + 선명한 보드)
+    const signTex = getSignTexture(zone.id, zone.name.slice(0, 8), '#16222e', '#' + zone.accent.toString(16).padStart(6, '0'));
+    const pylon = new T.Mesh(new T.BoxGeometry(0.24, 2.75, 0.24), cleanWhite);
+    pylon.position.set(-4.6, 1.38, -3.55);
+    const pylonBase = new T.Mesh(new T.BoxGeometry(0.55, 0.18, 0.55), darkMetal);
+    pylonBase.position.set(-4.6, 0.09, -3.55);
     const signBoard = new T.Mesh(
-      new T.BoxGeometry(2.3, 1.15, 0.16),
-      new T.MeshStandardMaterial({ map: signTex, roughness: 0.4 })
+      new T.BoxGeometry(2.55, 1.18, 0.14),
+      new T.MeshStandardMaterial({ map: signTex, roughness: 0.36 })
     );
-    signBoard.position.set(-4.6, 2.35, -3.5);
+    signBoard.position.set(-4.6, 2.48, -3.55);
     signBoard.rotation.y = -Math.PI / 5;
-    zg.add(pylon, signBoard);
+    zg.add(pylon, pylonBase, signBoard);
 
     // 종목별 3D 기구
     if (zone.id === 'S1') {
-      // 한라 강풍 에르그 (SkiErg 타워 + 플라이휠 + 움직이는 손잡이 바)
       const frame = new T.Group();
       frame.position.set(-1.35, 0, 0);
       const col = new T.Mesh(new T.BoxGeometry(0.32, 2.35, 0.65), darkMetal);
@@ -397,7 +674,6 @@ export function createArena(scene) {
       zg.add(frame);
       stationProps.S1 = { wheel, handleBar };
     } else if (zone.id === 'S2') {
-      // 현무암 썰매 밀기 (움직이는 현무암 적재 썰매)
       const sled = new T.Group();
       const base = new T.Mesh(new T.BoxGeometry(1.5, 0.18, 1.15), darkMetal);
       base.position.y = 0.1;
@@ -412,7 +688,6 @@ export function createArena(scene) {
       zg.add(sled);
       stationProps.S2 = { sled };
     } else if (zone.id === 'S3') {
-      // 제주 밧줄 당기기 (현무암 썰매 + 팽팽한 밧줄)
       const pullSled = new T.Group();
       const base = new T.Mesh(new T.BoxGeometry(1.4, 0.22, 1.1), darkMetal);
       base.position.y = 0.12;
@@ -430,7 +705,6 @@ export function createArena(scene) {
       zg.add(pullSled, rope);
       stationProps.S3 = { pullSled, rope };
     } else if (zone.id === 'S4') {
-      // 화구벽 버피 점프 (빛나는 타겟 착지 링)
       const ringGeo = new T.RingGeometry(0.55, 0.85, 28);
       ringGeo.rotateX(-Math.PI / 2);
       const targetRing = new T.Mesh(
@@ -441,7 +715,6 @@ export function createArena(scene) {
       zg.add(targetRing);
       stationProps.S4 = { targetRing };
     } else if (zone.id === 'S5') {
-      // 백록담 카약 로잉 (화구호를 바라보는 카약 에르그)
       const erg = new T.Group();
       const hull = new T.Mesh(
         new T.BoxGeometry(2.6, 0.34, 0.72),
@@ -458,12 +731,10 @@ export function createArena(scene) {
       zg.add(erg);
       stationProps.S5 = { wheel, oar };
     } else if (zone.id === 'S6') {
-      // 감귤 콘테이너 운반 (러너 양손에 들릴 주황 감귤 콘테이너 2개)
       const crateGeo = new T.BoxGeometry(0.42, 0.36, 0.32);
       const crateMat = new T.MeshStandardMaterial({ color: 0xff7a18, roughness: 0.55 });
       const crateL = new T.Mesh(crateGeo, crateMat);
       const crateR = new T.Mesh(crateGeo, crateMat);
-      // 감귤 몇 알 장식
       const fruitGeo = new T.SphereGeometry(0.065, 8, 8);
       const fruitMat = new T.MeshStandardMaterial({ color: 0xffae1a, roughness: 0.4 });
       for (const c of [crateL, crateR]) {
@@ -477,7 +748,6 @@ export function createArena(scene) {
       }
       stationProps.S6 = { crateL, crateR };
     } else if (zone.id === 'S7') {
-      // 화산송이 샌드백 런지 (어깨에 얹는 화산송이 샌드백)
       const bag = new T.Mesh(
         new T.CapsuleGeometry(0.18, 0.72, 6, 12),
         new T.MeshStandardMaterial({ color: 0x9b3b24, roughness: 0.88 })
@@ -487,7 +757,6 @@ export function createArena(scene) {
       zg.add(bag);
       stationProps.S7 = { bag };
     } else if (zone.id === 'S8') {
-      // 한라봉 월볼 30개 피니시: 3.4m 타겟 벽 + 빛나는 링 + 날아가는 한라봉 메디신볼
       const wall = new T.Mesh(new T.BoxGeometry(0.45, 3.8, 3.6), basaltMat);
       wall.position.set(2.4, 1.9, 0);
       const ring = new T.Mesh(
@@ -507,7 +776,6 @@ export function createArena(scene) {
       bullseye.rotation.y = -Math.PI / 2;
       bullseye.position.set(2.15, 2.95, 0);
 
-      // 한라봉 메디신볼 (주황 구 + 위 볼록 꼭지 + 초록 잎)
       const ball = new T.Group();
       const body = new T.Mesh(
         new T.SphereGeometry(0.22, 16, 14),
@@ -538,7 +806,7 @@ export function createArena(scene) {
 
   // 8. 교대 / EXCELLENT TAG 바닥 광원 링 VFX
   const tagRing = new T.Mesh(
-    new T.RingGeometry(0.65, 1.25, 32),
+    new T.RingGeometry(0.65, 1.32, 32),
     new T.MeshBasicMaterial({ color: 0xffcc29, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false })
   );
   tagRing.rotation.x = -Math.PI / 2;
@@ -546,8 +814,7 @@ export function createArena(scene) {
   root.add(tagRing);
   let tagVfxT = 0;
 
-  // 10. 경량 풀링 3D 파티클 시스템 (단일 InstancedMesh 140슬롯, 드로우콜 1회, GC 할당 0)
-  // 슬레드 흙먼지(S2/S3), 로잉 물보라(S5), 월볼 귤/꽃가루(S8), 교대 스파크
+  // 9. 경량 풀링 3D 파티클 시스템 (단일 InstancedMesh 140슬롯, 드로우콜 1회, GC 할당 0)
   const MAX_P = 140;
   const pGeo = new T.IcosahedronGeometry(0.11, 0);
   const pMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, depthWrite: false });
@@ -566,7 +833,6 @@ export function createArena(scene) {
     grow: 0,
     spin: 0,
   }));
-  // 초기화: 화면 밖으로 숨김
   pDummy.scale.set(0, 0, 0);
   pDummy.updateMatrix();
   for (let i = 0; i < MAX_P; i++) {
@@ -579,75 +845,85 @@ export function createArena(scene) {
   let pCursor = 0;
 
   function spawnParticle(x, y, z, vx, vy, vz, life, size, hexColor, grav = 7.5, grow = 0) {
-    const p = particles[pCursor];
+    const idx = pCursor;
+    const p = particles[idx];
     pCursor = (pCursor + 1) % MAX_P;
     p.x = x; p.y = y; p.z = z;
     p.vx = vx; p.vy = vy; p.vz = vz;
     p.life = life; p.maxLife = life;
     p.size = size; p.grav = grav; p.grow = grow;
     p.spin = (Math.random() - 0.5) * 9;
-    pMesh.setColorAt(pCursor === 0 ? MAX_P - 1 : pCursor - 1, pColTmp.setHex(hexColor));
+    pMesh.setColorAt(idx, pColTmp.setHex(hexColor));
     if (pMesh.instanceColor) pMesh.instanceColor.needsUpdate = true;
   }
 
-  // 11. 시간대별 분위기 프리셋 (R1~3 아침 운해 → R4~6 정오 햇살 → R7~8·월볼 붉은 노을 골든아워)
+  // 10. 시간대별 분위기 프리셋 (맑고 화사한 아침 운해 → 청명한 정오 햇살 → 황금빛 노을 골든아워)
   const TOD_PRESETS = {
     morning: {
-      top: new T.Color(0x285c94),
-      mid: new T.Color(0x74b3d8),
-      hor: new T.Color(0xf6dec4),
-      sunGlow: new T.Color(0xffe1a8),
-      cloudCol: new T.Color(0xfffaf4),
-      cloudAmt: 0.62,
-      mistCol: new T.Color(0xf4f8fc),
-      mistAlpha: 0.68,
-      lakeRefl: new T.Color(0x9ec8de),
-      lakeSpec: new T.Color(0xffe8c2),
-      sunDir: new T.Vector3(0.76, 0.34, -0.55).normalize(),
-      sunLightCol: new T.Color(0xffe6c7),
-      sunInt: 1.75,
-      hemiSky: new T.Color(0xc4e2ff),
-      hemiGnd: new T.Color(0x404a44),
-      hemiInt: 1.1,
-      uSunC: new T.Color(2.35, 2.15, 1.95),
+      top: new T.Color(0x2878d4),
+      mid: new T.Color(0x7ac7f6),
+      hor: new T.Color(0xeef6fc),
+      sunGlow: new T.Color(0xfff0c4),
+      cloudCol: new T.Color(0xffffff),
+      cloudAmt: 0.72,
+      mistCol: new T.Color(0xf4faff),
+      mistAlpha: 0.36,
+      fogCol: new T.Color(0xc5e1f7),
+      fogDensity: 0.0033,
+      lakeRefl: new T.Color(0x9bd7f5),
+      lakeSpec: new T.Color(0xfff4d6),
+      sunDir: new T.Vector3(0.72, 0.48, -0.50).normalize(),
+      sunLightCol: new T.Color(0xfff4e0),
+      sunInt: 2.25,
+      hemiSky: new T.Color(0xdcf2ff),
+      hemiGnd: new T.Color(0x5e7056),
+      hemiInt: 1.28,
+      uSunC: new T.Color(2.75, 2.58, 2.34),
+      uGnd: new T.Color(0.32, 0.38, 0.33),
     },
     midday: {
-      top: new T.Color(0x134bb6),
-      mid: new T.Color(0x3ba0f0),
-      hor: new T.Color(0xaedcf7),
-      sunGlow: new T.Color(0xfff8e0),
+      top: new T.Color(0x1664cc),
+      mid: new T.Color(0x4eb8f7),
+      hor: new T.Color(0xccebfa),
+      sunGlow: new T.Color(0xfffbe6),
       cloudCol: new T.Color(0xffffff),
-      cloudAmt: 0.32,
-      mistCol: new T.Color(0xeaf5fc),
-      mistAlpha: 0.08,
-      lakeRefl: new T.Color(0x76c5ea),
-      lakeSpec: new T.Color(0xfffbe8),
+      cloudAmt: 0.46,
+      mistCol: new T.Color(0xeef7fc),
+      mistAlpha: 0.12,
+      fogCol: new T.Color(0xbadff6),
+      fogDensity: 0.0028,
+      lakeRefl: new T.Color(0x7cd0f2),
+      lakeSpec: new T.Color(0xfffdf0),
       sunDir: new T.Vector3(0.36, 0.90, 0.24).normalize(),
-      sunLightCol: new T.Color(0xfffaf0),
-      sunInt: 2.15,
-      hemiSky: new T.Color(0xd2ecff),
-      hemiGnd: new T.Color(0x455443),
-      hemiInt: 1.18,
-      uSunC: new T.Color(2.8, 2.7, 2.52),
+      sunLightCol: new T.Color(0xfffcf4),
+      sunInt: 2.45,
+      hemiSky: new T.Color(0xe0f4ff),
+      hemiGnd: new T.Color(0x5a6e54),
+      hemiInt: 1.32,
+      uSunC: new T.Color(2.95, 2.86, 2.68),
+      uGnd: new T.Color(0.34, 0.40, 0.34),
     },
     sunset: {
-      top: new T.Color(0x1c2c46),
-      mid: new T.Color(0xd64b36),
-      hor: new T.Color(0xff9b38),
-      sunGlow: new T.Color(0xff7d2c),
-      cloudCol: new T.Color(0xffc07a),
-      cloudAmt: 0.56,
-      mistCol: new T.Color(0xffb470),
-      mistAlpha: 0.34,
-      lakeRefl: new T.Color(0xf27a44),
-      lakeSpec: new T.Color(0xffb24c),
-      sunDir: new T.Vector3(-0.78, 0.20, 0.59).normalize(),
-      sunLightCol: new T.Color(0xff9452),
-      sunInt: 2.05,
-      hemiSky: new T.Color(0xffb280),
-      hemiGnd: new T.Color(0x3c2c28),
-      hemiInt: 0.95,
-      uSunC: new T.Color(3.05, 1.72, 1.02),
+      top: new T.Color(0x28436e),
+      mid: new T.Color(0xe26a48),
+      hor: new T.Color(0xffb45c),
+      sunGlow: new T.Color(0xff963c),
+      cloudCol: new T.Color(0xffd29a),
+      cloudAmt: 0.64,
+      mistCol: new T.Color(0xffc288),
+      mistAlpha: 0.32,
+      fogCol: new T.Color(0xf0b284),
+      fogDensity: 0.0036,
+      lakeRefl: new T.Color(0xf59258),
+      lakeSpec: new T.Color(0xffc468),
+      sunDir: new T.Vector3(-0.76, 0.24, 0.60).normalize(),
+      sunLightCol: new T.Color(0xffac68),
+      sunInt: 2.2,
+      hemiSky: new T.Color(0xffc496),
+      hemiGnd: new T.Color(0x4e3c36),
+      hemiInt: 1.08,
+      uSunC: new T.Color(3.15, 1.95, 1.24),
+      uGnd: new T.Color(0.30, 0.24, 0.22),
     },
   };
   let activeTodKey = 'morning';
@@ -667,6 +943,9 @@ export function createArena(scene) {
     mistUniforms.uCol.value.lerp(P.mistCol, k);
     mistUniforms.uAlpha.value = lerp(mistUniforms.uAlpha.value, P.mistAlpha, k);
 
+    alpineFog.color.lerp(P.fogCol, k);
+    alpineFog.density = lerp(alpineFog.density, P.fogDensity, k);
+
     lakeUniforms.uRefl.value.lerp(P.lakeRefl, k);
     lakeUniforms.uSpec.value.lerp(P.lakeSpec, k);
 
@@ -674,6 +953,7 @@ export function createArena(scene) {
     U.uSunC.value.lerp(P.uSunC, k);
     U.uSkyTop.value.lerp(P.top, k);
     U.uSkyHor.value.lerp(P.hor, k);
+    U.uGndCol.value.lerp(P.uGnd, k);
 
     sun.position.copy(U.uSun.value).multiplyScalar(95);
     sun.color.lerp(P.sunLightCol, k);
@@ -731,7 +1011,6 @@ export function createArena(scene) {
       }
     },
     emitWallBallBurst(x, y, z, count = 14) {
-      // 한라봉 귤 방울 + 제주 꽃가루/축하 컨페티
       const cols = [0xff8a14, 0xffb822, 0xff6b9d, 0xfff078, 0x3ce0b0];
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
@@ -754,21 +1033,21 @@ export function createArena(scene) {
     triggerTagVfx(x, y, z, excellent) {
       tagRing.position.set(x, y + 0.08, z);
       tagRing.material.color.setHex(excellent ? 0xffc824 : 0x38e2d0);
-      tagVfxT = excellent ? 0.85 : 0.6;
-      const count = excellent ? 18 : 8;
-      const cols = excellent ? [0xffd02b, 0xff8a14, 0x3ce8d0] : [0x38e2d0, 0xbefcf5];
+      tagVfxT = excellent ? 0.95 : 0.72;
+      const count = excellent ? 20 : 12;
+      const cols = excellent ? [0xffd02b, 0xff8a14, 0x3ce8d0] : [0x38e2d0, 0xbefcf5, 0xffffff];
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2;
-        const r = 1.5 + Math.random() * 1.8;
+        const r = 1.5 + Math.random() * 1.9;
         spawnParticle(
           x + Math.cos(a) * 0.4,
-          y + 0.4 + Math.random() * 0.7,
+          y + 0.45 + Math.random() * 0.8,
           z + Math.sin(a) * 0.4,
           Math.cos(a) * r,
           2.2 + Math.random() * 2.0,
           Math.sin(a) * r,
-          0.6 + Math.random() * 0.3,
-          excellent ? 1.05 : 0.7,
+          0.6 + Math.random() * 0.35,
+          excellent ? 1.1 : 0.78,
           cols[i % cols.length],
           4.5,
           0.2
@@ -778,9 +1057,9 @@ export function createArena(scene) {
     updateVfx(dt) {
       if (tagVfxT > 0) {
         tagVfxT = Math.max(0, tagVfxT - dt);
-        const k = 1 - tagVfxT / 0.85;
-        tagRing.scale.setScalar(0.8 + k * 3.1);
-        tagRing.material.opacity = Math.max(0, (1 - k) * 0.9);
+        const k = 1 - tagVfxT / 0.95;
+        tagRing.scale.setScalar(0.8 + k * 3.3);
+        tagRing.material.opacity = Math.max(0, (1 - k) * 0.92);
       } else {
         tagRing.material.opacity = 0;
       }
@@ -812,7 +1091,6 @@ export function createArena(scene) {
       }
       if (anyUpdated) pMesh.instanceMatrix.needsUpdate = true;
     },
-    // 구역별 카메라 목표 위치 계산 (맵 1개에서 트랙 ↔ 오른편 8종목 데크 부드럽게 줌인)
     getStationCamera(stationIdx, progress = 0) {
       const zone = STATION_ZONES[clamp(stationIdx, 0, 7)];
       const moveX =
@@ -821,27 +1099,23 @@ export function createArena(scene) {
           : 0;
       const rx = zone.x + moveX;
       if (zone.id === 'S1' || zone.id === 'S5') {
-        // 에르그 / 카약 로잉: 러너 측전방에서 백록담 화구호가 배경으로 보이게
         return {
           pos: new T.Vector3(rx + 4.4, DECK_Y + 2.55, zone.z + 3.6),
           look: new T.Vector3(rx - 1.2, DECK_Y + 1.15, zone.z),
         };
       }
       if (zone.id === 'S6') {
-        // 감귤 콘테이너 운반: 러너 정후방 3인칭 시점 (화면 좌 = 러너 좌, 화면 우 = 러너 우 100% 일치)
         return {
           pos: new T.Vector3(rx - 4.8, DECK_Y + 2.45, zone.z),
           look: new T.Vector3(rx + 3.4, DECK_Y + 1.15, zone.z),
         };
       }
       if (zone.id === 'S8') {
-        // 한라봉 월볼: 타겟 링(높이 3m)과 러너 스쿼트가 한 화면에 들어오는 로우-미드 앵글
         return {
           pos: new T.Vector3(rx - 2.6, DECK_Y + 2.25, zone.z + 5.2),
           look: new T.Vector3(rx + 1.2, DECK_Y + 1.85, zone.z),
         };
       }
-      // S2, S3, S4, S7 레인 이동형 종목: 전방 측면 추적 줌인
       return {
         pos: new T.Vector3(rx - 2.4, DECK_Y + 2.95, zone.z + 5.4),
         look: new T.Vector3(rx + 2.1, DECK_Y + 1.05, zone.z),

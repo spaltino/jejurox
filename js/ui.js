@@ -337,19 +337,26 @@ export class JejuroxUI {
     });
   }
 
-  showTagFlash(reason = '') {
+  showTagFlash(reason = '', excellent = true) {
     const el = this.hudRefs?.tagFlash;
     if (!el) return;
+    const titleEl = el.querySelector('.tf-title');
+    const kickerEl = el.querySelector('.tf-kicker');
+    if (kickerEl) kickerEl.textContent = excellent ? 'DOUBLES SYNERGY' : 'DOUBLES SWAP';
+    if (titleEl) titleEl.textContent = excellent ? 'EXCELLENT TAG!' : 'TAG!';
     if (this.hudRefs.tfReason) {
-      this.hudRefs.tfReason.textContent = reason ? `${reason} · +10% SPEED` : '+10% SPEED · 2.0s';
+      this.hudRefs.tfReason.textContent = excellent
+        ? (reason ? `${reason} · +10% SPEED` : '+10% SPEED · 2.0s')
+        : (reason || '파트너 교대!');
     }
+    el.classList.toggle('is-normal', !excellent);
     el.classList.remove('active');
     void el.offsetWidth; // 리플로우로 애니메이션 재시작
     el.classList.add('active');
     clearTimeout(this.tagFlashTimer);
     this.tagFlashTimer = setTimeout(() => {
       el.classList.remove('active');
-    }, 560);
+    }, excellent ? 640 : 480);
   }
 
   showFeedback(text, tone = 'info') {
@@ -395,11 +402,18 @@ export class JejuroxUI {
               <strong class="rt-val breath-ok" id="run-breath-state">여유 100%</strong>
             </div>
           </div>
-          <div class="pace-bar">
-            <div class="pace-easy">편안</div>
-            <div class="pace-green">그린 존</div>
-            <div class="pace-over">오버페이스</div>
-            <div class="pace-needle" id="pace-needle" style="left:56%"></div>
+          <div class="pace-bar-wrap">
+            <div class="pace-labels">
+              <span class="pl-easy">편안</span>
+              <span class="pl-green">그린 존</span>
+              <span class="pl-over">오버페이스</span>
+            </div>
+            <div class="pace-bar">
+              <div class="pace-easy"></div>
+              <div class="pace-green"></div>
+              <div class="pace-over"></div>
+              <div class="pace-needle" id="pace-needle" style="left:56%"></div>
+            </div>
           </div>
           <div class="run-pace-controls">
             <button class="ctrl-btn pace-btn-easy" id="run-easy">🌿 편안한 페이스 (↓/S)</button>

@@ -77,6 +77,11 @@ export class JejuroxGame {
     this.hudAccum = 0;
     this.rafId = 0;
 
+    // 더블 3초 교대 연출 상태 (기존 룰/쿨타임/EXCELLENT 로직과 분리된 비주얼 보간)
+    this.tagSwap = null;
+    this.runnerPosePos = [new T.Vector3(), new T.Vector3()];
+    this.runnerPoseYaw = [0, 0];
+
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
 
@@ -132,6 +137,7 @@ export class JejuroxGame {
       this.raceTime = 0;
       this.splits = [];
       this.slowMoT = 0;
+      this.tagSwap = null;
       this.runAngle = -0.35;
       this.mode = 'play';
       this.arena.updateAtmosphere('morning', 1, true);
@@ -179,6 +185,7 @@ export class JejuroxGame {
     this.segStartTime = this.raceTime;
     this.stationCtrl = null;
     this.vfxAccum = 0;
+    this.tagSwap = null;
 
     if (seg.type === 'RUN') {
       this.runDist = 0;
@@ -284,17 +291,28 @@ export class JejuroxGame {
       return false;
     }
     sfx.tag(res.excellent);
-    const activeRunner = this.runners[this.doubles.activeIdx];
-    if (activeRunner) {
-      const p = activeRunner.group.position;
-      this.arena.triggerTagVfx(p.x, p.y, p.z, res.excellent);
-    }
+
+    // 3초 부드러운 교대 연출 시작 (기존 룰/쿨타임/EXCELLENT 로직은 그대로 유지)
+    const midX = (this.runnerPosePos[0].x + this.runnerPosePos[1].x) * 0.5;
+    const midY = (this.runnerPosePos[0].y + this.runnerPosePos[1].y) * 0.5;
+    const midZ = (this.runnerPosePos[0].z + this.runnerPosePos[1].z) * 0.5;
+    this.tagSwap = {
+      t: 0,
+      duration: 3.0,
+      excellent: res.excellent,
+      fromPos: [this.runnerPosePos[0].clone(), this.runnerPosePos[1].clone()],
+      fromYaw: [this.runnerPoseYaw[0], this.runnerPoseYaw[1]],
+      vfxMidDone: false,
+    };
+    this.arena.triggerTagVfx(midX, midY, midZ, res.excellent);
+
     if (res.excellent) {
       // EXCELLENT TAG! 짧은 슬로모 + 화면 골드 플래시 연출
       this.slowMoT = 0.36;
-      this.cb.onTagFlash?.(res.reason);
+      this.cb.onTagFlash?.(res.reason, true);
       this.cb.onFeedback?.(`EXCELLENT TAG! +10% 속도 (${res.reason})`, 'excellent');
     } else {
+      this.cb.onTagFlash?.(`${this.doubles.activeInfo.name} 교대 투입`, false);
       this.cb.onFeedback?.(`${this.doubles.activeInfo.name} 교대 투입!`, 'info');
     }
     this.emitHud();
@@ -472,16 +490,64 @@ export class JejuroxGame {
     // 호흡 갱신 (뛰는 선수만 페이스 강도에 비례해 감소, 대기 파트너는 빠르게 회복)
     this.doubles.update(dt, breathIntensity);
 
-    // 원형 트랙 중앙 레인(장애물 없는 깔끔한 트랙) 위 주자 위치/방향 계산
-    const r = TRACK_RADIUS;
-    const rx = Math.cos(this.runAngle) * r;
-    const rz = Math.sin(this.runAngle) * r;
-    const tx = -Math.sin(this.runAngle);
-    const tz = Math.cos(this.runAngle);
-    const yaw = Math.atan2(tx, tz);
-
+    // 원형 트랙 중앙 레인(활성 주자) + 옆 레인 반 발짝 뒤(대기 파트너 동행)
     const activeIdx = this.doubles.activeIdx;
     const benchIdx = 1 - activeIdx;
+    const sideOffset = LANE_OFFSET * 0.92; // 바깥쪽 옆 레인 (~2.07m)
+    const behindAngle = -0.032;            // 반 발짝 뒤 (~1.4m)
+
+    // 기본 슬롯 오프셋: active(0, 0), bench(+sideOffset, behindAngle)
+    let actDr = 0;
+    let actDa = 0;
+    let benDr = sideOffset;
+    let benDa = behindAngle;
+    let actTouch = 0;
+    let benTouch = 0;
+    let camCross = 0;
+
+    if (this.tagSwap) {
+      this.tagSwap.t += dt;
+      const u = clamp(this.tagSwap.t / this.tagSwap.duration, 0, 1);
+      const e = u * u * (3 - 2 * u); // smoothstep
+
+      // 두 선수가 3초 동안 앞으로 계속 달리며 레인과 앞뒤 위치를 부드럽게 크로스 교차
+      const crossArc = Math.sin(Math.PI * u);
+      actDr = lerp(sideOffset, 0, e) - crossArc * 0.25;
+      actDa = lerp(behindAngle, 0, e) + crossArc * 0.008;
+      benDr = lerp(0, sideOffset, e) + crossArc * 0.32;
+      benDa = lerp(0, behindAngle, e) - crossArc * 0.01;
+
+      // 0.10 ~ 0.48 구간(약 0.3~1.4초)에서 하이파이브 터치 팔 동작 & 중앙 스파크
+      if (u >= 0.10 && u <= 0.48) {
+        const touch = Math.sin(((u - 0.10) / 0.38) * Math.PI);
+        actTouch = touch;
+        benTouch = touch;
+      }
+      if (!this.tagSwap.vfxMidDone && u >= 0.26) {
+        this.tagSwap.vfxMidDone = true;
+        const mAng = this.runAngle + (actDa + benDa) * 0.5;
+        const mR = TRACK_RADIUS + (actDr + benDr) * 0.5;
+        this.arena.triggerTagVfx(Math.cos(mAng) * mR, 0.15, Math.sin(mAng) * mR, this.tagSwap.excellent);
+      }
+      // 카메라 포커스도 교대 초반~중반 두 선수 중간으로 부드럽게 크로스
+      camCross = Math.sin(Math.PI * u);
+
+      if (u >= 1) this.tagSwap = null;
+    }
+
+    const aAng = this.runAngle + actDa;
+    const aR = TRACK_RADIUS + actDr;
+    const rx = Math.cos(aAng) * aR;
+    const rz = Math.sin(aAng) * aR;
+    const tx = -Math.sin(aAng);
+    const tz = Math.cos(aAng);
+    const yaw = Math.atan2(tx, tz);
+
+    const bAng = this.runAngle + benDa;
+    const bR = TRACK_RADIUS + benDr;
+    const bx = Math.cos(bAng) * bR;
+    const bz = Math.sin(bAng) * bR;
+    const bYaw = Math.atan2(-Math.sin(bAng), Math.cos(bAng));
 
     this.runners[activeIdx]?.update({
       dt,
@@ -493,29 +559,41 @@ export class JejuroxGame {
       state: 'run',
       turn: 0,
       tired: this.doubles.activeBreath < 30,
+      tagTouch: actTouch,
+      tagSide: 1, // 바깥쪽에서 안쪽으로 들어오며 오른팔(안쪽) 하이파이브
     });
 
-    // 대기 파트너는 동쪽 교대 구역(아치 옆 데크 입구)에서 호흡 회복하며 응원 대기
+    // 대기 파트너: 옆 레인(반 발짝 옆·뒤)에서 함께 조깅/동행하며 호흡 회복
     this.runners[benchIdx]?.update({
       dt,
-      x: TRACK_RADIUS + 4.8,
-      y: 0.14,
-      z: -1.6,
-      yaw: -Math.PI * 0.5,
-      speed: 0,
-      state: this.doubles.benchBreath < 75 ? 'rest' : 'idle',
+      x: bx,
+      y: 0.02,
+      z: bz,
+      yaw: bYaw,
+      speed: clamp(this.runSpeed * 0.58, 2.2, 7.6),
+      state: 'run',
+      turn: 0,
       tired: false,
+      tagTouch: benTouch,
+      tagSide: -1, // 안쪽에서 바깥으로 빠지며 왼팔(안쪽) 하이파이브
     });
 
-    // 트랙 뒤쪽 추적 카메라 (백록담 호수가 오른편에 시원하게 펼쳐짐)
-    const camBack = 7.4;
-    const camOut = 1.6;
+    this.runnerPosePos[activeIdx].set(rx, 0.02, rz);
+    this.runnerPoseYaw[activeIdx] = yaw;
+    this.runnerPosePos[benchIdx].set(bx, 0.02, bz);
+    this.runnerPoseYaw[benchIdx] = bYaw;
+
+    // 트랙 뒤쪽 추적 카메라 (교대 중 두 선수 크로스 포커스 연동)
+    const camBack = 7.4 + camCross * 0.9;
+    const camOut = 1.85 + camCross * 1.1;
+    const focusX = lerp(rx, (rx + bx) * 0.5, camCross * 0.65);
+    const focusZ = lerp(rz, (rz + bz) * 0.5, camCross * 0.65);
     this.camTargetPos.set(
-      rx - tx * camBack + Math.cos(this.runAngle) * camOut,
-      3.55,
-      rz - tz * camBack + Math.sin(this.runAngle) * camOut
+      focusX - tx * camBack + Math.cos(this.runAngle) * camOut,
+      3.55 + camCross * 0.35,
+      focusZ - tz * camBack + Math.sin(this.runAngle) * camOut
     );
-    this.camTargetLook.set(rx + tx * 6.5, 1.15, rz + tz * 6.5);
+    this.camTargetLook.set(focusX + tx * 6.2, 1.15, focusZ + tz * 6.2);
 
     if (this.runDist >= seg.goal) {
       this.completeCurrentSegment();
@@ -569,7 +647,7 @@ export class JejuroxGame {
     const activeIdx = this.doubles.activeIdx;
     const benchIdx = 1 - activeIdx;
 
-    // 활성 주자 종목별 자세 연출
+    // 활성 주자 & 대기 파트너 목표 위치 (대기 파트너는 바로 옆 응원 구역에서 지켜봄)
     const moveSpeed =
       seg.key === 'S2'
         ? ctrl.poseParam * 2.4
@@ -577,37 +655,117 @@ export class JejuroxGame {
         ? 3.2
         : 0;
 
+    const benchTargetX = clamp(rx - 0.65, zone.x - 1.4, zone.x + 12.2);
+    const benchTargetY = DECK_Y + 0.04;
+    const benchTargetZ = zone.z - 2.35;
+    const benchTargetYaw = Math.atan2(rx - benchTargetX, rz - benchTargetZ);
+
+    let actX = rx, actY = ry, actZ = rz, actYaw = zone.yaw;
+    let actSpd = moveSpeed;
+    let actState = moveSpeed > 0.2 ? 'run' : 'idle';
+    let actPose = ctrl.pose;
+    let actTouch = 0;
+
+    let benX = benchTargetX, benY = benchTargetY, benZ = benchTargetZ, benYaw = benchTargetYaw;
+    let benSpd = 0;
+    let benState = this.doubles.benchBreath < 62 ? 'rest' : 'idle';
+    let benPose = this.doubles.benchBreath >= 78 ? 'cheer' : null;
+    let benTouch = 0;
+
+    let camCross = 0;
+
+    if (this.tagSwap) {
+      this.tagSwap.t += dt;
+      const u = clamp(this.tagSwap.t / this.tagSwap.duration, 0, 1);
+      const e = u * u * (3 - 2 * u);
+      const arc = Math.sin(Math.PI * u) * 0.72;
+
+      const aFrom = this.tagSwap.fromPos[activeIdx];
+      const bFrom = this.tagSwap.fromPos[benchIdx];
+
+      actX = lerp(aFrom.x, rx, e) + arc;
+      actY = lerp(aFrom.y, ry, e);
+      actZ = lerp(aFrom.z, rz, e);
+
+      benX = lerp(bFrom.x, benchTargetX, e) - arc;
+      benY = lerp(bFrom.y, benchTargetY, e);
+      benZ = lerp(bFrom.z, benchTargetZ, e);
+
+      // 이동 초반~중반(u < 0.78)에는 두 선수가 조깅하며 자연스럽게 자리 교대
+      if (u < 0.78) {
+        const dxA = rx - actX, dzA = rz - actZ;
+        if (Math.hypot(dxA, dzA) > 0.12) actYaw = Math.atan2(dxA, dzA);
+        actSpd = 3.2;
+        actState = 'run';
+        actPose = null;
+
+        const dxB = benchTargetX - benX, dzB = benchTargetZ - benZ;
+        if (Math.hypot(dxB, dzB) > 0.12) benYaw = Math.atan2(dxB, dzB);
+        benSpd = 2.9;
+        benState = 'run';
+        benPose = null;
+      }
+
+      if (u >= 0.15 && u <= 0.52) {
+        const touch = Math.sin(((u - 0.15) / 0.37) * Math.PI);
+        actTouch = touch;
+        benTouch = touch;
+      }
+      if (!this.tagSwap.vfxMidDone && u >= 0.30) {
+        this.tagSwap.vfxMidDone = true;
+        this.arena.triggerTagVfx((actX + benX) * 0.5, DECK_Y + 0.12, (actZ + benZ) * 0.5, this.tagSwap.excellent);
+      }
+
+      camCross = Math.sin(Math.PI * u);
+      if (u >= 1) this.tagSwap = null;
+    }
+
     this.runners[activeIdx]?.update({
       dt,
-      x: rx,
-      y: ry,
-      z: rz,
-      yaw: zone.yaw,
-      speed: moveSpeed,
-      state: moveSpeed > 0.2 ? 'run' : 'idle',
+      x: actX,
+      y: actY,
+      z: actZ,
+      yaw: actYaw,
+      speed: actSpd,
+      state: actState,
       tired: this.doubles.activeBreath < 30,
-      pose: ctrl.pose,
+      pose: actPose,
       poseParam: ctrl.poseParam,
       poseParam2: ctrl.poseParam2,
+      tagTouch: actTouch,
+      tagSide: 1,
     });
 
-    // 대기 파트너: 같은 종목 구역 옆 데크 가장자리에서 회복 대기
     this.runners[benchIdx]?.update({
       dt,
-      x: zone.x - 2.6,
-      y: DECK_Y + 0.04,
-      z: zone.z - 2.8,
-      yaw: Math.PI * 0.25,
-      speed: 0,
-      state: this.doubles.benchBreath < 70 ? 'rest' : 'idle',
-      pose: this.doubles.benchBreath >= 88 ? 'cheer' : null,
+      x: benX,
+      y: benY,
+      z: benZ,
+      yaw: benYaw,
+      speed: benSpd,
+      state: benState,
+      pose: benPose,
+      tagTouch: benTouch,
+      tagSide: -1,
     });
+
+    this.runnerPosePos[activeIdx].set(actX, actY, actZ);
+    this.runnerPoseYaw[activeIdx] = actYaw;
+    this.runnerPosePos[benchIdx].set(benX, benY, benZ);
+    this.runnerPoseYaw[benchIdx] = benYaw;
 
     // 종목별 3D 기구 애니메이션 동기화
     this.syncStationProps(seg.key, prog, ctrl, moveX, dt);
 
-    // 카메라 데크 구역 줌인
+    // 카메라 데크 구역 줌인 (교대 중 두 선수 중간 지점으로 부드럽게 크로스 포커스)
     const cam = this.arena.getStationCamera(seg.stationIdx, prog);
+    if (camCross > 0.01) {
+      const midX = (actX + benX) * 0.5;
+      const midZ = (actZ + benZ) * 0.5;
+      cam.look.x = lerp(cam.look.x, midX, camCross * 0.45);
+      cam.look.z = lerp(cam.look.z, midZ, camCross * 0.45);
+      cam.pos.y += camCross * 0.45;
+    }
     this.camTargetPos.copy(cam.pos);
     this.camTargetLook.copy(cam.look);
 

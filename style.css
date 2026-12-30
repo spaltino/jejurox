@@ -717,56 +717,70 @@ button {
   border: 1px solid rgba(255, 77, 77, 0.6);
 }
 
+.pace-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pace-labels {
+  display: flex;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+.pl-easy {
+  width: 42%;
+  text-align: center;
+  color: #9edeff;
+}
+.pl-green {
+  width: 30%;
+  text-align: center;
+  color: var(--teal);
+}
+.pl-over {
+  width: 28%;
+  text-align: center;
+  color: #ff9c9c;
+}
 .pace-bar {
   position: relative;
-  height: 26px;
+  height: 16px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--line);
   overflow: hidden;
   display: flex;
-  font-size: 10px;
-  font-weight: 800;
 }
 .pace-easy {
   width: 42%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #9edeff;
-  background: rgba(103, 212, 255, 0.14);
+  background: rgba(103, 212, 255, 0.20);
 }
 .pace-green {
   width: 30%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--teal);
-  background: rgba(25, 211, 184, 0.28);
+  background: rgba(25, 211, 184, 0.34);
   border-left: 2px solid var(--teal);
   border-right: 2px solid var(--teal);
 }
 .pace-over {
   width: 28%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ff9c9c;
-  background: rgba(255, 77, 77, 0.22);
+  background: rgba(255, 77, 77, 0.26);
 }
 .pace-needle {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
-  width: 10px;
-  margin-left: -5px;
-  border-radius: 5px;
+  top: 1px;
+  bottom: 1px;
+  width: 8px;
+  margin-left: -4px;
+  border-radius: 4px;
   background: #ffffff;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+  border: 1.5px solid #0d1419;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.85);
   transition: left 0.06s linear;
 }
-.pace-needle.zone-green { background: var(--teal); }
-.pace-needle.zone-over { background: var(--danger); }
+.pace-needle.zone-green { background: #3ef5d8; }
+.pace-needle.zone-over { background: #ff5c5c; }
 .pace-btn-easy {
   background: rgba(103, 212, 255, 0.16);
   border-color: rgba(103, 212, 255, 0.45);
@@ -1107,6 +1121,16 @@ button {
   justify-content: center;
   opacity: 0;
   background: radial-gradient(circle at 50% 50%, rgba(255, 210, 74, 0.05) 35%, rgba(255, 168, 36, 0.42) 100%);
+}
+.tag-flash.is-normal {
+  background: radial-gradient(circle at 50% 50%, rgba(25, 211, 184, 0.04) 40%, rgba(25, 211, 184, 0.28) 100%);
+}
+.tag-flash.is-normal .tag-flash-banner {
+  border-color: var(--teal);
+  box-shadow: 0 0 28px rgba(25, 211, 184, 0.45);
+}
+.tag-flash.is-normal .tf-title {
+  color: var(--teal);
 }
 .tag-flash.active {
   animation: tagFlashOverlay 0.54s ease-out forwards;
