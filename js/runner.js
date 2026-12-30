@@ -1,11 +1,12 @@
 // 제주록스(JEJUROX) 3D 러너 로더 & 종목별 자세 애니메이터
 // assets/runner/* + js/cast.js + js/wear.js 재사용, 중복 로드 완전 차단(캐시)
-import { T, Q, mat, tex, clamp, lerp, smooth } from './core.js';
+import { T, Q, ASSET_V, mat, tex, clamp, lerp, smooth } from './core.js';
 import { CAST, WHO, whoOf } from './cast.js';
 import { wearOf } from './wear.js';
 import { unpackRunner, unpackRunner2 } from './unpack-runner.js';
 
 const ROOT = new URL('../assets/runner/', import.meta.url).href;
+const VQ = `?v=${ASSET_V}`;
 const G2 = Math.PI / 180;
 const XLA = 31, XLF = 32, XRA = 33, XRF = 34, XT = 35, NT = 4, NB = XT + NT;
 
@@ -67,22 +68,35 @@ async function fetchBin(url) {
   return res.arrayBuffer();
 }
 
+// 2단계 지연 로딩 큐: 레이스 시작 직후(1단계 2명 로드 완료 후) 일괄 실행
+const PENDING_STAGE2 = [];
+export function flushStage2Loads() {
+  if (!PENDING_STAGE2.length) return;
+  const tasks = PENDING_STAGE2.splice(0, PENDING_STAGE2.length);
+  const run = () => tasks.forEach((fn) => fn());
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(() => setTimeout(run, 350), { timeout: 1200 });
+  } else {
+    setTimeout(run, 450);
+  }
+}
+
 export function loadRunnerData(id) {
   id = whoOf(id);
   if (RUNNER_CACHE.has(id)) return RUNNER_CACHE.get(id);
 
   const p = (async () => {
     const dir = ROOT + id + '/';
-    // 가벼운 시작을 위해 기본 _s 텍스처 사용 (20~120KB, 충분히 선명)
-    const suffix = '_s';
+    // 1단계 로딩: 모바일 / ?q=lo 는 축소 텍스처(_s), PC는 고해상도 텍스처 분기
+    const suffix = Q.lo ? '_s' : '';
     const [binBuf, skin, headTex] = await Promise.all([
-      fetchBin(dir + 'runner.bin'),
-      tex(dir + `skin${suffix}.webp`, { srgb: true }),
-      tex(dir + `head${suffix}.webp`, { srgb: true }),
+      fetchBin(dir + 'runner.bin' + VQ),
+      tex(dir + `skin${suffix}.webp` + VQ, { srgb: true }),
+      tex(dir + `head${suffix}.webp` + VQ, { srgb: true }),
     ]);
 
     const { J, F, geo: L, clips: rawClips, rows, D } = await unpackRunner(binBuf, { id });
-    const hair = L.hair ? await tex(dir + 'hair.webp', { repeat: false }) : null;
+    const hair = L.hair ? await tex(dir + 'hair.webp' + VQ, { repeat: false }) : null;
 
     const geo = {};
     for (const k in L) {
@@ -120,16 +134,18 @@ export function loadRunnerData(id) {
     vat.unpackAlignment = 4;
     vat.needsUpdate = true;
 
-    // 추가 옷 주름 프레임(runner2.bin)은 백그라운드 1회 로드
-    fetchBin(dir + 'runner2.bin')
-      .then((b2) => unpackRunner2(b2, { id }))
-      .then((m) => {
-        if (m && m.D) {
-          vat.image.data = m.D;
-          vat.needsUpdate = true;
-        }
-      })
-      .catch(() => {});
+    // 2단계 지연 로딩 등록: 1단계 2명 로드 완료 후 flushStage2Loads()에서 백그라운드 로드
+    PENDING_STAGE2.push(() => {
+      fetchBin(dir + 'runner2.bin' + VQ)
+        .then((b2) => unpackRunner2(b2, { id }))
+        .then((m) => {
+          if (m && m.D) {
+            vat.image.data = m.D;
+            vat.needsUpdate = true;
+          }
+        })
+        .catch(() => {});
+    });
 
     const g = [F[0], F[1], F[2]];
     return {

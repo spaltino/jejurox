@@ -1,8 +1,11 @@
 // 제주록스(JEJUROX) 3단계 화면 UI: 타이틀 → 2명 픽(조합 케미) → 인게임 & 피니시 기록 카드
+import { ASSET_V } from './core.js';
 import { CAST, BARS } from './cast.js';
 import { RUNNER_IDS, AFFINITY, getChemistry } from './doubles.js';
 import { COURSE_SEGMENTS } from './stations.js';
 import { sfx } from './audio.js';
+
+const castImg = (id) => `./assets/cast/${id}.webp?v=${ASSET_V}`;
 
 export function formatTime(sec) {
   const m = Math.floor(sec / 60);
@@ -108,7 +111,7 @@ export class JejuroxUI {
       return `
         <button class="runner-card ${selIdx >= 0 ? 'selected' : ''}" data-id="${id}" style="--accent:${c.tint}">
           <div class="rc-top">
-            <img class="rc-portrait" src="./assets/cast/${id}.webp" alt="${c.name}" />
+            <img class="rc-portrait" src="${castImg(id)}" alt="${c.name}" />
             <div class="rc-head">
               <div class="rc-name-row">
                 <span class="rc-name">${c.name}</span>
@@ -145,9 +148,9 @@ export class JejuroxUI {
       chemBar.innerHTML = `
         <div class="chem-duo">
           <div class="chem-avatars">
-            <img src="./assets/cast/${a}.webp" alt="${CAST[a].name}" />
+            <img src="${castImg(a)}" alt="${CAST[a].name}" />
             <span class="chem-x">×</span>
-            <img src="./assets/cast/${b}.webp" alt="${CAST[b].name}" />
+            <img src="${castImg(b)}" alt="${CAST[b].name}" />
           </div>
           <div class="chem-info">
             <div class="chem-title-row">
@@ -240,7 +243,7 @@ export class JejuroxUI {
         <footer class="hud-bottom">
           <div class="doubles-panel">
             <div class="partner-box is-active" id="box-active">
-              <img id="img-active" src="./assets/cast/${idA}.webp" alt="active" />
+              <img id="img-active" src="${castImg(idA)}" alt="active" />
               <div class="pb-info">
                 <div class="pb-head">
                   <strong id="name-active">${CAST[idA].name}</strong>
@@ -253,7 +256,7 @@ export class JejuroxUI {
             </div>
 
             <div class="partner-box is-bench" id="box-bench">
-              <img id="img-bench" src="./assets/cast/${idB}.webp" alt="bench" />
+              <img id="img-bench" src="${castImg(idB)}" alt="bench" />
               <div class="pb-info">
                 <div class="pb-head">
                   <strong id="name-bench">${CAST[idB].name}</strong>
@@ -600,11 +603,11 @@ export class JejuroxUI {
     const aInfo = CAST[d.activeId], bInfo = CAST[d.benchId];
     if (r.nameActive.textContent !== aInfo.name) {
       r.nameActive.textContent = aInfo.name;
-      r.imgActive.src = `./assets/cast/${d.activeId}.webp`;
+      r.imgActive.src = `${castImg(d.activeId)}`;
     }
     if (r.nameBench.textContent !== bInfo.name) {
       r.nameBench.textContent = bInfo.name;
-      r.imgBench.src = `./assets/cast/${d.benchId}.webp`;
+      r.imgBench.src = `${castImg(d.benchId)}`;
     }
     r.affActive.style.display = d.activeAffinity ? 'inline-block' : 'none';
     r.affBench.style.display = d.benchAffinity ? 'inline-block' : 'none';
@@ -765,8 +768,8 @@ export class JejuroxUI {
           <div class="finish-hero">
             <div class="finish-time">${formatTime(summary.totalSec)}</div>
             <div class="finish-team">
-              <img src="./assets/cast/${a}.webp" alt="${CAST[a].name}" />
-              <img src="./assets/cast/${b}.webp" alt="${CAST[b].name}" />
+              <img src="${castImg(a)}" alt="${CAST[a].name}" />
+              <img src="${castImg(b)}" alt="${CAST[b].name}" />
               <div>
                 <strong>${CAST[a].name} × ${CAST[b].name}</strong>
                 <span>${summary.chem.name} (${summary.chem.badge})</span>

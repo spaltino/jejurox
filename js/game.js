@@ -1,7 +1,7 @@
 // 제주록스(JEJUROX) 메인 게임 엔진: 3D 씬, 카메라 디렉터, 더블 러너, 16구간 진행
 import { T, U, Q, clamp, lerp } from './core.js';
 import { createArena, TRACK_RADIUS, LANE_OFFSET, DECK_Y, STATION_ZONES } from './arena.js';
-import { createRunner } from './runner.js';
+import { createRunner, flushStage2Loads } from './runner.js';
 import { DoublesState, hasAffinity } from './doubles.js';
 import { COURSE_SEGMENTS, createStationController } from './stations.js';
 import { sfx } from './audio.js';
@@ -151,6 +151,8 @@ export class JejuroxGame {
       this.camLook.set(rx + tx * 6.5, 1.15, rz + tz * 6.5);
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
+      // 1단계 로딩 완료 후 2단계 옷 주름 자산(runner2.bin) 지연 로딩 시작
+      flushStage2Loads();
     } catch (err) {
       this.cb.onLoading?.(false);
       console.error('Failed to start race:', err);

@@ -9,10 +9,13 @@ export const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+export const ASSET_V = '3';
+
 const qs = new URLSearchParams(location.search);
 const isPhone =
   /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) ||
-  (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+  (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)) ||
+  window.innerWidth <= 760;
 
 export const Q = {
   lo: (qs.get('q') || (isPhone ? 'lo' : 'hi')) === 'lo',
