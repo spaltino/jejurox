@@ -58,14 +58,15 @@ export class JejuroxGame {
     this.splits = [];
     this.stationCtrl = null;
 
-    // 러닝 구간(R1~R8) 전용 상태
+    // 러닝 구간(R1~R8) 페이스 조절(체력 안배) 전용 상태
     this.runDist = 0;
     this.runAngle = 0;
-    this.runLane = 0; // -1, 0, +1
-    this.runLanePos = 0;
-    this.runTapBoost = 0;
-    this.runStumbleT = 0;
-    this.runSpeed = 7.2;
+    this.runPace = 0.56;       // 0.0(편안) ~ 1.0(풀 스퍼트), 그린 존: 0.42~0.72
+    this.runPaceTarget = 0.56;
+    this.runSpurtHeld = false;
+    this.runEasyHeld = false;
+    this.runSpeed = 9.6;
+    this.runZone = 'green';    // 'easy' | 'green' | 'over'
 
     // 키보드/입력 상태 & Phase 2 연출 타이머
     this.keys = new Set();
@@ -104,9 +105,8 @@ export class JejuroxGame {
 
   setMode(mode) {
     this.mode = mode;
-    if (mode === 'title' || mode === 'pick') {
-      this.arena.clearRunItems();
-    }
+    this.runSpurtHeld = false;
+    this.runEasyHeld = false;
   }
 
   // 2명 선택 후 레이스 시작 (또는 같은 조합으로 재도전)
@@ -182,18 +182,19 @@ export class JejuroxGame {
 
     if (seg.type === 'RUN') {
       this.runDist = 0;
-      this.runLane = 0;
-      this.runLanePos = 0;
-      this.runTapBoost = 0;
-      this.runStumbleT = 0;
+      this.runPace = 0.56;
+      this.runPaceTarget = 0.56;
+      this.runSpurtHeld = false;
+      this.runEasyHeld = false;
+      this.runZone = 'green';
       // 각 러닝 구간이 끝날 때 동쪽 데크 입구(angle ~ 0) 근처에 도달하도록 배치
       const arcSpan = seg.goal / TRACK_RADIUS;
       this.runAngle = -arcSpan;
-      this.arena.spawnRunItems(this.runAngle, arcSpan, idx + 1);
       // 3D 데크 소품 원위치 복구
       this.resetStationProps();
     } else {
-      this.arena.clearRunItems();
+      this.runSpurtHeld = false;
+      this.runEasyHeld = false;
       const zone = STATION_ZONES[seg.stationIdx];
       this.stationCtrl = createStationController(
         seg,
@@ -252,7 +253,6 @@ export class JejuroxGame {
       // S8 한라봉 월볼 30개 피니시 완료!
       this.mode = 'finish';
       this.finishBurstT = 0;
-      this.arena.clearRunItems();
       const z8 = STATION_ZONES[7];
       this.arena.emitWallBallBurst(z8.x + 1.5, DECK_Y + 2.4, z8.z, 28);
       sfx.finish();
@@ -321,19 +321,28 @@ export class JejuroxGame {
     }
 
     if (seg.type === 'RUN') {
-      if (action === 'left') {
-        if (this.runLane > -1) {
-          this.runLane--;
-          sfx.step();
-        }
-      } else if (action === 'right') {
-        if (this.runLane < 1) {
-          this.runLane++;
-          sfx.step();
-        }
-      } else if (action === 'boost' || action === 'up' || action === 'holdStart') {
-        this.runTapBoost = Math.min(1.0, this.runTapBoost + 0.34);
+      if (action === 'paceEasyStart') {
+        this.runEasyHeld = true;
+        this.runSpurtHeld = false;
+        this.runPaceTarget = 0.22;
+        sfx.step();
+      } else if (action === 'paceEasyEnd') {
+        this.runEasyHeld = false;
+        if (!this.runSpurtHeld) this.runPaceTarget = 0.56;
+      } else if (action === 'paceSpurtStart' || action === 'boost' || action === 'up') {
+        this.runSpurtHeld = true;
+        this.runEasyHeld = false;
+        this.runPaceTarget = 0.96;
+        this.runPace = Math.min(1.0, this.runPace + 0.14);
         sfx.good();
+      } else if (action === 'paceSpurtEnd') {
+        this.runSpurtHeld = false;
+        if (!this.runEasyHeld) this.runPaceTarget = 0.56;
+      } else if (action === 'paceGreen') {
+        this.runSpurtHeld = false;
+        this.runEasyHeld = false;
+        this.runPaceTarget = 0.56;
+        sfx.click();
       }
       return;
     }
@@ -426,63 +435,53 @@ export class JejuroxGame {
 
   updateRun(dt, seg) {
     const mult = this.doubles.getEffectiveMultiplier('RUN');
-    this.runTapBoost = Math.max(0, this.runTapBoost - dt * 0.78);
-    if (this.runStumbleT > 0) this.runStumbleT = Math.max(0, this.runStumbleT - dt);
 
-    // 짧은 러닝(100m, ~9~11초 완주 템포)
-    const baseSpeed = 8.4;
-    const boostAdd = this.runTapBoost * 3.4;
-    const stumbleFactor = this.runStumbleT > 0 ? 0.48 : 1.0;
-    this.runSpeed = (baseSpeed + boostAdd) * mult * stumbleFactor;
+    // 키보드 홀드 연동 (↑/W = 스퍼트, ↓/S = 편안한 페이스)
+    const keySpurt = this.keys.has('ArrowUp') || this.keys.has('KeyW');
+    const keyEasy = this.keys.has('ArrowDown') || this.keys.has('KeyS');
+    const spurtOn = this.runSpurtHeld || keySpurt;
+    const easyOn = !spurtOn && (this.runEasyHeld || keyEasy);
 
+    const target = spurtOn ? 0.98 : easyOn ? 0.20 : this.runPaceTarget;
+    const rate = spurtOn ? 1.45 : easyOn ? 1.65 : 1.05;
+    this.runPace = lerp(this.runPace, target, clamp(dt * rate, 0, 1));
+
+    // 페이스 존 판정: 편안(<0.42) / 적정 그린존(0.42~0.72) / 오버페이스(>0.72)
+    let speedBase, breathIntensity;
+    if (this.runPace < 0.42) {
+      this.runZone = 'easy';
+      speedBase = lerp(6.8, 8.6, this.runPace / 0.42);
+      breathIntensity = 0.24; // 체력 절약!
+    } else if (this.runPace <= 0.72) {
+      this.runZone = 'green';
+      const u = (this.runPace - 0.42) / 0.30;
+      speedBase = lerp(9.0, 10.6, u);
+      breathIntensity = 0.68; // 효율적 적정 페이스
+    } else {
+      this.runZone = 'over';
+      const u = (this.runPace - 0.72) / 0.28;
+      speedBase = lerp(11.0, 13.5, u);
+      breathIntensity = lerp(1.65, 2.75, u); // 오버페이스: 빠르지만 호흡 급격히 소모
+    }
+
+    this.runSpeed = speedBase * mult;
     const dDist = this.runSpeed * dt;
     this.runDist = Math.min(seg.goal, this.runDist + dDist);
     this.runAngle += dDist / TRACK_RADIUS;
-    this.runLanePos = lerp(this.runLanePos, this.runLane, clamp(dt * 10, 0, 1));
 
-    // 호흡 갱신 (가속 탭 시 소모 약간 증가)
-    this.doubles.update(dt, 0.95 + this.runTapBoost * 0.35);
+    // 호흡 갱신 (뛰는 선수만 페이스 강도에 비례해 감소, 대기 파트너는 빠르게 회복)
+    this.doubles.update(dt, breathIntensity);
 
-    // 장애물 & 감귤 오브 판정
-    for (const it of this.arena.obsPool) {
-      if (!it.active || it.hit) continue;
-      const dAng = Math.abs(this.runAngle - it.angle);
-      if (dAng < 0.028 && Math.abs(this.runLanePos - it.lane) < 0.56) {
-        it.hit = true;
-        it.rock.visible = it.cone.visible = it.orb.visible = false;
-        if (it.type === 'orb') {
-          this.doubles.addActiveBreath(10);
-          this.runTapBoost = Math.min(1, this.runTapBoost + 0.45);
-          sfx.perfect();
-          this.cb.onFeedback?.('감귤 에너지! 호흡 +10% & 가속!', 'perfect');
-        } else {
-          // 현무는 바위 충돌 저항 강함
-          if (this.doubles.activeId === 'hyunmu') {
-            this.doubles.addActiveBreath(-3);
-            sfx.step();
-            this.cb.onFeedback?.('현무 강행 돌파!', 'info');
-          } else {
-            this.runStumbleT = 0.72;
-            this.doubles.addActiveBreath(-6);
-            sfx.noRep();
-            this.cb.onFeedback?.('장애물 충돌! 감속', 'warn');
-          }
-        }
-      }
-    }
-
-    // 원형 트랙 위 주자 위치/방향 계산
-    const r = TRACK_RADIUS + this.runLanePos * LANE_OFFSET;
+    // 원형 트랙 중앙 레인(장애물 없는 깔끔한 트랙) 위 주자 위치/방향 계산
+    const r = TRACK_RADIUS;
     const rx = Math.cos(this.runAngle) * r;
     const rz = Math.sin(this.runAngle) * r;
-    // 원형 트랙 반시계/시계 접선 방향 (angle 증가 시 dx=-sin, dz=+cos)
     const tx = -Math.sin(this.runAngle);
     const tz = Math.cos(this.runAngle);
     const yaw = Math.atan2(tx, tz);
 
     const activeIdx = this.doubles.activeIdx;
     const benchIdx = 1 - activeIdx;
-    const turnVal = clamp((this.runLane - this.runLanePos) * 1.6, -1, 1);
 
     this.runners[activeIdx]?.update({
       dt,
@@ -490,10 +489,10 @@ export class JejuroxGame {
       y: 0.02,
       z: rz,
       yaw,
-      speed: clamp(this.runSpeed * 0.65, 2.2, 8.2),
+      speed: clamp(this.runSpeed * 0.62, 2.4, 8.4),
       state: 'run',
-      turn: turnVal,
-      tired: this.doubles.activeBreath < 25,
+      turn: 0,
+      tired: this.doubles.activeBreath < 30,
     });
 
     // 대기 파트너는 동쪽 교대 구역(아치 옆 데크 입구)에서 호흡 회복하며 응원 대기
@@ -508,7 +507,7 @@ export class JejuroxGame {
       tired: false,
     });
 
-    // 트랙 뒤쪽 추적 카메라 (백록담 호수가 왼편에 시원하게 펼쳐짐)
+    // 트랙 뒤쪽 추적 카메라 (백록담 호수가 오른편에 시원하게 펼쳐짐)
     const camBack = 7.4;
     const camOut = 1.6;
     this.camTargetPos.set(
@@ -586,7 +585,7 @@ export class JejuroxGame {
       yaw: zone.yaw,
       speed: moveSpeed,
       state: moveSpeed > 0.2 ? 'run' : 'idle',
-      tired: this.doubles.activeBreath < 25,
+      tired: this.doubles.activeBreath < 30,
       pose: ctrl.pose,
       poseParam: ctrl.poseParam,
       poseParam2: ctrl.poseParam2,
@@ -640,9 +639,10 @@ export class JejuroxGame {
       p.S5.oar.position.x = lerp(-0.85, -0.05, ctrl.poseParam);
       p.S5.wheel.rotation.z += dt * (3 + ctrl.poseParam * 18);
     } else if (key === 'S6' && p.S6) {
+      // 화면 기준 좌(-Z)/우(+Z) 기울기 일치: 오른쪽(+tilt) 기울면 오른손 상자(+Z)가 내려가고 왼손 상자(-Z)가 올라감
       const tilt = ctrl.poseParam;
-      p.S6.crateL.position.set(moveX, 0.68 - tilt * 0.14, -0.52);
-      p.S6.crateR.position.set(moveX, 0.68 + tilt * 0.14, 0.52);
+      p.S6.crateL.position.set(moveX, 0.68 + tilt * 0.16, -0.52);
+      p.S6.crateR.position.set(moveX, 0.68 - tilt * 0.16, 0.52);
       p.S6.crateL.rotation.x = tilt * 0.45;
       p.S6.crateR.rotation.x = tilt * 0.45;
     } else if (key === 'S7' && p.S7) {
@@ -681,8 +681,9 @@ export class JejuroxGame {
       boostTimer: this.doubles.boostTimer,
       excellentReady: exc.ok,
       excellentReason: exc.reason,
-      runLane: this.runLane,
-      runTapBoost: this.runTapBoost,
+      runPace: this.runPace,
+      runSpeed: this.runSpeed,
+      runZone: this.runZone,
       stationHud: this.stationCtrl ? this.stationCtrl.getHudState() : null,
     });
   }

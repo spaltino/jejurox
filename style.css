@@ -659,13 +659,117 @@ button {
   width: 100%;
 }
 
-.run-controls, .s3-pads, .s6-btns, .s7-btns {
+.run-pace-controls, .s3-pads, .s6-btns, .s7-btns {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
-.run-controls {
-  grid-template-columns: 1fr 1.25fr 1fr;
+
+/* 러닝 페이스 조절 위젯 */
+.run-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rt-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rt-right {
+  text-align: right;
+}
+.rt-label {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+.rt-val {
+  font-size: 15px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.rt-val.breath-ok { color: var(--teal); }
+.rt-val.breath-warn { color: var(--gold); }
+.rt-val.breath-danger { color: var(--danger); }
+
+.run-zone-pill {
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.run-zone-pill.zone-easy {
+  background: rgba(103, 212, 255, 0.2);
+  color: #8ee0ff;
+  border: 1px solid rgba(103, 212, 255, 0.45);
+}
+.run-zone-pill.zone-green {
+  background: rgba(25, 211, 184, 0.24);
+  color: var(--teal);
+  border: 1px solid rgba(25, 211, 184, 0.55);
+}
+.run-zone-pill.zone-over {
+  background: rgba(255, 77, 77, 0.26);
+  color: #ff8a8a;
+  border: 1px solid rgba(255, 77, 77, 0.6);
+}
+
+.pace-bar {
+  position: relative;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  display: flex;
+  font-size: 10px;
+  font-weight: 800;
+}
+.pace-easy {
+  width: 42%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9edeff;
+  background: rgba(103, 212, 255, 0.14);
+}
+.pace-green {
+  width: 30%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--teal);
+  background: rgba(25, 211, 184, 0.28);
+  border-left: 2px solid var(--teal);
+  border-right: 2px solid var(--teal);
+}
+.pace-over {
+  width: 28%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ff9c9c;
+  background: rgba(255, 77, 77, 0.22);
+}
+.pace-needle {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 10px;
+  margin-left: -5px;
+  border-radius: 5px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+  transition: left 0.06s linear;
+}
+.pace-needle.zone-green { background: var(--teal); }
+.pace-needle.zone-over { background: var(--danger); }
+.pace-btn-easy {
+  background: rgba(103, 212, 255, 0.16);
+  border-color: rgba(103, 212, 255, 0.45);
 }
 
 /* S1 강풍 에르그 */

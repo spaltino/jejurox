@@ -85,12 +85,13 @@ export class JejuroxUI {
     sfx.click();
     const idx = this.selected.indexOf(id);
     if (idx >= 0) {
-      if (this.selected.length > 1) this.selected.splice(idx, 1);
+      this.selected.splice(idx, 1);
     } else if (this.selected.length < 2) {
       this.selected.push(id);
     } else {
-      // 이미 2명이면 두 번째 파트너 교체
-      this.selected[1] = id;
+      // 이미 2명이 선택돼 있으면 가장 먼저 고른 1명을 빼고 새로 선택
+      this.selected.shift();
+      this.selected.push(id);
     }
     this.updatePickView();
   }
@@ -106,10 +107,9 @@ export class JejuroxUI {
     grid.innerHTML = RUNNER_IDS.map((id) => {
       const c = CAST[id];
       const af = AFFINITY[id];
-      const selIdx = this.selected.indexOf(id);
-      const roleBadge = selIdx === 0 ? 'P1 스타트 주자' : selIdx === 1 ? 'P2 교대 파트너' : '';
+      const isSelected = this.selected.includes(id);
       return `
-        <button class="runner-card ${selIdx >= 0 ? 'selected' : ''}" data-id="${id}" style="--accent:${c.tint}">
+        <button class="runner-card ${isSelected ? 'selected' : ''}" data-id="${id}" style="--accent:${c.tint}">
           <div class="rc-top">
             <img class="rc-portrait" src="${castImg(id)}" alt="${c.name}" />
             <div class="rc-head">
@@ -122,7 +122,7 @@ export class JejuroxUI {
                 ${af.labels.map((l) => `<span class="aff-chip">${l}</span>`).join('')}
               </div>
             </div>
-            ${roleBadge ? `<span class="role-badge">${roleBadge}</span>` : ''}
+            ${isSelected ? `<span class="role-badge">✓ 선택됨</span>` : ''}
           </div>
           <div class="rc-bars">
             ${BARS.map(
@@ -215,7 +215,7 @@ export class JejuroxUI {
                 <span class="stage-title" id="hud-title">백록담 러닝 1</span>
                 <span class="tod-badge tod-morning" id="hud-tod">아침 운해</span>
               </div>
-              <div class="stage-sub" id="hud-sub">좌우 회피 + 탭 가속</div>
+              <div class="stage-sub" id="hud-sub">페이스 조절(편안 ↔ 스퍼트) · 체력 안배</div>
             </div>
           </div>
           <div class="hud-timer-box">
@@ -367,7 +367,7 @@ export class JejuroxUI {
     if (!this.hudRefs) return;
     this.hudRefs.code.textContent = seg.code;
     this.hudRefs.title.textContent = seg.title;
-    this.hudRefs.sub.textContent = seg.type === 'RUN' ? '좌우 회피(←/→) + 탭 가속(↑/W)' : seg.sub;
+    this.hudRefs.sub.textContent = seg.type === 'RUN' ? '페이스 조절(편안 ↔ 스퍼트) · 체력 안배' : seg.sub;
     this.hudRefs.rail.forEach((r, i) => {
       r.classList.toggle('done', i < idx);
       r.classList.toggle('active', i === idx);
@@ -384,17 +384,41 @@ export class JejuroxUI {
     if (seg.type === 'RUN') {
       wrap.innerHTML = `
         <div class="widget widget-run">
-          <div class="w-hint">장애물 좌우 회피(←/→ 또는 A/D) · 빠른 탭으로 가속(↑/W)</div>
-          <div class="run-controls">
-            <button class="ctrl-btn" id="run-l">◀ 왼쪽 레인</button>
-            <button class="ctrl-btn ctrl-accent" id="run-boost">⚡ 탭 가속!</button>
-            <button class="ctrl-btn" id="run-r">오른쪽 레인 ▶</button>
+          <div class="run-telemetry">
+            <div class="rt-item">
+              <span class="rt-label">현재 속도</span>
+              <strong class="rt-val" id="run-speed-val">9.6 m/s</strong>
+            </div>
+            <span class="run-zone-pill zone-green" id="run-zone-pill">적정 페이스 (그린 존)</span>
+            <div class="rt-item rt-right">
+              <span class="rt-label">호흡 상태</span>
+              <strong class="rt-val breath-ok" id="run-breath-state">여유 100%</strong>
+            </div>
+          </div>
+          <div class="pace-bar">
+            <div class="pace-easy">편안</div>
+            <div class="pace-green">그린 존</div>
+            <div class="pace-over">오버페이스</div>
+            <div class="pace-needle" id="pace-needle" style="left:56%"></div>
+          </div>
+          <div class="run-pace-controls">
+            <button class="ctrl-btn pace-btn-easy" id="run-easy">🌿 편안한 페이스 (↓/S)</button>
+            <button class="ctrl-btn ctrl-accent pace-btn-spurt" id="run-spurt">⚡ 스퍼트 (↑/W)</button>
           </div>
         </div>
       `;
-      wrap.querySelector('#run-l').addEventListener('pointerdown', (e) => { e.preventDefault(); this.game.handleInput('left'); });
-      wrap.querySelector('#run-r').addEventListener('pointerdown', (e) => { e.preventDefault(); this.game.handleInput('right'); });
-      wrap.querySelector('#run-boost').addEventListener('pointerdown', (e) => { e.preventDefault(); this.game.handleInput('boost'); });
+      const easyBtn = wrap.querySelector('#run-easy');
+      const spurtBtn = wrap.querySelector('#run-spurt');
+      const easyUp = () => this.game.handleInput('paceEasyEnd');
+      const spurtUp = () => this.game.handleInput('paceSpurtEnd');
+      easyBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); this.game.handleInput('paceEasyStart'); });
+      easyBtn.addEventListener('pointerup', easyUp);
+      easyBtn.addEventListener('pointercancel', easyUp);
+      easyBtn.addEventListener('pointerleave', easyUp);
+      spurtBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); this.game.handleInput('paceSpurtStart'); });
+      spurtBtn.addEventListener('pointerup', spurtUp);
+      spurtBtn.addEventListener('pointercancel', spurtUp);
+      spurtBtn.addEventListener('pointerleave', spurtUp);
       return;
     }
 
@@ -639,6 +663,36 @@ export class JejuroxUI {
       r.boostBadge.textContent = `EXCELLENT TAG +10% · ${d.boostTimer.toFixed(1)}s`;
     } else {
       r.boostBadge.style.display = 'none';
+    }
+
+    // 러닝 구간(R1~R8) 페이스 조절 HUD 업데이트
+    if (d.seg.type === 'RUN') {
+      const spEl = this.root.querySelector('#run-speed-val');
+      const zpEl = this.root.querySelector('#run-zone-pill');
+      const brEl = this.root.querySelector('#run-breath-state');
+      const ndEl = this.root.querySelector('#pace-needle');
+      if (spEl) spEl.textContent = `${(d.runSpeed || 0).toFixed(1)} m/s`;
+      if (zpEl) {
+        const zText =
+          d.runZone === 'easy'
+            ? '편안한 페이스 (체력 절약)'
+            : d.runZone === 'over'
+            ? '오버페이스! 호흡 급소모'
+            : '적정 페이스 (그린 존)';
+        zpEl.textContent = zText;
+        zpEl.className = `run-zone-pill zone-${d.runZone || 'green'}`;
+      }
+      if (brEl) {
+        const bCls = aPct <= 30 ? 'breath-danger' : aPct <= 55 ? 'breath-warn' : 'breath-ok';
+        const bLbl = aPct <= 30 ? '위험' : aPct <= 55 ? '주의' : '그린';
+        brEl.textContent = `${bLbl} ${aPct}%`;
+        brEl.className = `rt-val ${bCls}`;
+      }
+      if (ndEl) {
+        ndEl.style.left = `${Math.round((d.runPace ?? 0.56) * 100)}%`;
+        ndEl.className = `pace-needle zone-${d.runZone || 'green'}`;
+      }
+      return;
     }
 
     // 종목별 HUD 위젯 실시간 업데이트

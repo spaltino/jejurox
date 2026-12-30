@@ -536,25 +536,7 @@ export function createArena(scene) {
 
   root.add(deckGroup);
 
-  // 8. 러닝 구간 장애물 & 감귤 부스트 풀 (객체 재사용, 할당 0)
-  const obsPool = [];
-  const obsRockGeo = new T.DodecahedronGeometry(0.55, 0);
-  const obsConeGeo = new T.ConeGeometry(0.4, 0.95, 8);
-  const obsOrbGeo = new T.SphereGeometry(0.32, 12, 10);
-  const obsRockMat = new T.MeshStandardMaterial({ color: 0x2d3238, roughness: 0.92, flatShading: true });
-  const obsConeMat = new T.MeshStandardMaterial({ color: 0xff5a2c, emissive: 0x441205, roughness: 0.45 });
-  const obsOrbMat = new T.MeshStandardMaterial({ color: 0xffaa18, emissive: 0x995200, roughness: 0.35 });
-
-  for (let i = 0; i < 16; i++) {
-    const rock = new T.Mesh(obsRockGeo, obsRockMat);
-    const cone = new T.Mesh(obsConeGeo, obsConeMat);
-    const orb = new T.Mesh(obsOrbGeo, obsOrbMat);
-    rock.visible = cone.visible = orb.visible = false;
-    root.add(rock, cone, orb);
-    obsPool.push({ rock, cone, orb, active: false, type: 'rock', angle: 0, lane: 0, hit: false });
-  }
-
-  // 9. 교대 / EXCELLENT TAG 바닥 광원 링 VFX
+  // 8. 교대 / EXCELLENT TAG 바닥 광원 링 VFX
   const tagRing = new T.Mesh(
     new T.RingGeometry(0.65, 1.25, 32),
     new T.MeshBasicMaterial({ color: 0xffcc29, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false })
@@ -705,7 +687,6 @@ export function createArena(scene) {
   return {
     root,
     stationProps,
-    obsPool,
     getTimeOfDay() {
       return activeTodKey;
     },
@@ -831,42 +812,6 @@ export function createArena(scene) {
       }
       if (anyUpdated) pMesh.instanceMatrix.needsUpdate = true;
     },
-    // 러닝 구간 장애물 배치 (현재 트랙 각도 기준 전방 배치)
-    spawnRunItems(startAngle, arcSpan, seed) {
-      let s = (seed * 9301 + 49297) % 233280;
-      const rnd = () => {
-        s = (s * 9301 + 49297) % 233280;
-        return s / 233280;
-      };
-      const count = 11;
-      for (let i = 0; i < obsPool.length; i++) {
-        const it = obsPool[i];
-        it.rock.visible = it.cone.visible = it.orb.visible = false;
-        it.active = false;
-        it.hit = false;
-        if (i >= count) continue;
-        const frac = (i + 1.1) / (count + 1.2);
-        const ang = startAngle + arcSpan * frac;
-        const lane = Math.floor(rnd() * 3) - 1; // -1, 0, +1
-        const r = TRACK_RADIUS + lane * LANE_OFFSET;
-        const x = Math.cos(ang) * r;
-        const z = Math.sin(ang) * r;
-        const isOrb = i % 3 === 1;
-        it.active = true;
-        it.angle = ang;
-        it.lane = lane;
-        it.type = isOrb ? 'orb' : i % 2 === 0 ? 'rock' : 'cone';
-        const mesh = isOrb ? it.orb : it.type === 'rock' ? it.rock : it.cone;
-        mesh.position.set(x, isOrb ? 0.85 : it.type === 'cone' ? 0.48 : 0.36, z);
-        mesh.visible = true;
-      }
-    },
-    clearRunItems() {
-      for (const it of obsPool) {
-        it.active = false;
-        it.rock.visible = it.cone.visible = it.orb.visible = false;
-      }
-    },
     // 구역별 카메라 목표 위치 계산 (맵 1개에서 트랙 ↔ 오른편 8종목 데크 부드럽게 줌인)
     getStationCamera(stationIdx, progress = 0) {
       const zone = STATION_ZONES[clamp(stationIdx, 0, 7)];
@@ -882,6 +827,13 @@ export function createArena(scene) {
           look: new T.Vector3(rx - 1.2, DECK_Y + 1.15, zone.z),
         };
       }
+      if (zone.id === 'S6') {
+        // 감귤 콘테이너 운반: 러너 정후방 3인칭 시점 (화면 좌 = 러너 좌, 화면 우 = 러너 우 100% 일치)
+        return {
+          pos: new T.Vector3(rx - 4.8, DECK_Y + 2.45, zone.z),
+          look: new T.Vector3(rx + 3.4, DECK_Y + 1.15, zone.z),
+        };
+      }
       if (zone.id === 'S8') {
         // 한라봉 월볼: 타겟 링(높이 3m)과 러너 스쿼트가 한 화면에 들어오는 로우-미드 앵글
         return {
@@ -889,7 +841,7 @@ export function createArena(scene) {
           look: new T.Vector3(rx + 1.2, DECK_Y + 1.85, zone.z),
         };
       }
-      // S2, S3, S4, S6, S7 레인 이동형 종목: 전방 측면 추적 줌인
+      // S2, S3, S4, S7 레인 이동형 종목: 전방 측면 추적 줌인
       return {
         pos: new T.Vector3(rx - 2.4, DECK_Y + 2.95, zone.z + 5.4),
         look: new T.Vector3(rx + 2.1, DECK_Y + 1.05, zone.z),

@@ -9,7 +9,7 @@ export const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-export const ASSET_V = '3';
+export const ASSET_V = '4';
 
 const qs = new URLSearchParams(location.search);
 const isPhone =

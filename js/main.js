@@ -38,9 +38,8 @@ window.addEventListener('keydown', (e) => {
 
   const seg = game.currentSegment;
   if (seg.type === 'RUN') {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') game.handleInput('left');
-    else if (e.code === 'ArrowRight' || e.code === 'KeyD') game.handleInput('right');
-    else if (e.code === 'ArrowUp' || e.code === 'KeyW') game.handleInput('boost');
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') game.handleInput('paceSpurtStart');
+    else if (e.code === 'ArrowDown' || e.code === 'KeyS') game.handleInput('paceEasyStart');
     return;
   }
 
@@ -67,6 +66,12 @@ window.addEventListener('keyup', (e) => {
   game.keys.delete(e.code);
   if (game.mode !== 'play') return;
   const seg = game.currentSegment;
+
+  if (seg.type === 'RUN') {
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') game.handleInput('paceSpurtEnd');
+    else if (e.code === 'ArrowDown' || e.code === 'KeyS') game.handleInput('paceEasyEnd');
+    return;
+  }
 
   if (seg.key === 'S2' || seg.key === 'S5') {
     if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
