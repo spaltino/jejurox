@@ -958,13 +958,107 @@ button {
   color: var(--gold);
 }
 
-/* 하단 더블 파트너 & 교대 버튼 */
+/* 시간대 배지 & 음소거 상태 */
+.stage-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tod-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+.tod-badge.tod-morning {
+  background: rgba(124, 198, 240, 0.22);
+  color: #bce4ff;
+  border: 1px solid rgba(124, 198, 240, 0.45);
+}
+.tod-badge.tod-midday {
+  background: rgba(25, 211, 184, 0.2);
+  color: #82f5e3;
+  border: 1px solid rgba(25, 211, 184, 0.45);
+}
+.tod-badge.tod-sunset {
+  background: rgba(255, 132, 56, 0.26);
+  color: #ffc288;
+  border: 1px solid rgba(255, 152, 74, 0.58);
+}
+.btn-icon.is-muted {
+  opacity: 0.58;
+  border-color: rgba(255, 90, 90, 0.45);
+}
+
+/* EXCELLENT TAG! 짧은 슬로모 & 골드 플래시 오버레이 */
+.tag-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 210, 74, 0.05) 35%, rgba(255, 168, 36, 0.42) 100%);
+}
+.tag-flash.active {
+  animation: tagFlashOverlay 0.54s ease-out forwards;
+}
+.tag-flash-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 30px;
+  border-radius: 16px;
+  background: rgba(14, 20, 26, 0.88);
+  border: 2px solid var(--gold);
+  box-shadow: 0 0 36px rgba(255, 180, 34, 0.55);
+  transform: scale(0.82);
+}
+.tag-flash.active .tag-flash-banner {
+  animation: tagBannerPop 0.54s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.tf-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--teal);
+}
+.tf-title {
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: var(--gold);
+}
+.tf-reason {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+}
+@keyframes tagFlashOverlay {
+  0% { opacity: 0; }
+  16% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes tagBannerPop {
+  0% { transform: scale(0.75); opacity: 0; }
+  22% { transform: scale(1.06); opacity: 1; }
+  65% { transform: scale(1.0); opacity: 1; }
+  100% { transform: scale(1.04); opacity: 0; }
+}
+
+/* 하단 더블 파트너 & 모바일 엄지 기준 대형 교대 버튼 */
 .hud-bottom {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   pointer-events: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .doubles-panel {
@@ -979,15 +1073,25 @@ button {
   padding: 8px 11px;
   border-radius: 13px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1.5px solid var(--line);
   min-width: 186px;
   backdrop-filter: blur(8px);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .partner-box.is-active {
   border-color: var(--orange);
 }
+.partner-box.is-active.breath-low {
+  border-color: var(--danger);
+  box-shadow: 0 0 14px rgba(255, 77, 77, 0.35);
+}
 .partner-box.is-bench {
-  opacity: 0.88;
+  opacity: 0.9;
+}
+.partner-box.is-bench.recommend-tag {
+  opacity: 1;
+  border-color: var(--gold);
+  box-shadow: 0 0 14px rgba(255, 180, 34, 0.35);
 }
 .partner-box img {
   width: 44px;
@@ -1016,6 +1120,10 @@ button {
   border-radius: 4px;
   background: rgba(25, 211, 184, 0.24);
   color: var(--teal);
+}
+.partner-box.recommend-tag .pb-aff {
+  background: rgba(255, 180, 34, 0.28);
+  color: var(--gold);
 }
 .breath-bar {
   height: 7px;
@@ -1049,7 +1157,7 @@ button {
   gap: 6px;
 }
 .boost-badge {
-  padding: 4px 11px;
+  padding: 4px 12px;
   border-radius: 999px;
   background: var(--gold);
   color: #0f151a;
@@ -1058,53 +1166,93 @@ button {
 }
 .btn-tag {
   position: relative;
-  min-width: 158px;
-  padding: 10px 16px 13px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, #1f333f 0%, #12202a 100%);
-  border: 2px solid var(--teal);
+  min-width: 204px;
+  min-height: 76px;
+  padding: 12px 20px 15px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #213a48 0%, #11212c 100%);
+  border: 2.5px solid var(--teal);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 4px;
   overflow: hidden;
-  transition: transform 0.1s ease, border-color 0.15s ease;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .btn-tag:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 .btn-tag:disabled {
-  opacity: 0.62;
+  opacity: 0.6;
   border-color: var(--line);
   cursor: not-allowed;
 }
+/* 상성 추천 타이밍 또는 호흡 30% 이하 시 반짝임 + 골드 펄스 */
 .btn-tag.is-excellent {
-  border-color: var(--gold);
-  background: linear-gradient(180deg, #3c2b10 0%, #241908 100%);
-  box-shadow: 0 0 18px rgba(255, 180, 34, 0.45);
+  border-color: #ffd34d;
+  background: linear-gradient(180deg, #523910 0%, #2a1c07 100%);
+  animation: tagHalo 1.05s ease-in-out infinite;
+}
+.btn-tag.is-excellent::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: -45%;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 240, 170, 0.52), transparent);
+  transform: skewX(-24deg);
+  animation: tagSheen 1.25s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes tagHalo {
+  0%, 100% {
+    box-shadow: 0 0 16px rgba(255, 180, 34, 0.48), 0 8px 24px rgba(0, 0, 0, 0.45);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 32px rgba(255, 210, 74, 0.85), 0 8px 28px rgba(0, 0, 0, 0.5);
+    transform: scale(1.03);
+  }
+}
+@keyframes tagSheen {
+  0% { left: -50%; }
+  70%, 100% { left: 130%; }
+}
+.tag-top-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .tag-main {
-  font-size: 19px;
+  font-size: 24px;
   font-weight: 900;
+  letter-spacing: -0.02em;
 }
 .tag-key {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
   font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
 }
 .tag-sub {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--teal);
+  white-space: nowrap;
 }
 .btn-tag.is-excellent .tag-sub {
-  color: var(--gold);
+  color: #ffe27a;
 }
 .tag-cd-bar {
   position: absolute;
   left: 0;
   bottom: 0;
-  height: 4px;
+  height: 5px;
   background: var(--orange);
   transition: width 0.06s linear;
 }
@@ -1264,6 +1412,49 @@ button {
 }
 
 @media (max-width: 760px) {
+  .hud {
+    padding: 8px 10px 10px;
+  }
+  .hud-top {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hud-stage {
+    order: 2;
+    flex: 1 1 100%;
+    padding: 6px 10px;
+  }
+  .stage-title {
+    font-size: 14px;
+  }
+  .stage-sub {
+    display: none;
+  }
+  .tod-badge {
+    white-space: nowrap;
+  }
+  .hud-timer-box {
+    order: 1;
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 10px;
+    padding: 5px 12px;
+  }
+  .hud-timer {
+    font-size: 20px;
+  }
+  .hud-tools {
+    order: 1;
+  }
+  .course-rail {
+    margin-top: 5px;
+  }
+  .rail-seg {
+    font-size: 8.5px;
+    padding: 2px 0;
+  }
   .pick-grid {
     grid-template-columns: 1fr;
   }
@@ -1274,6 +1465,7 @@ button {
   .hud-bottom {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
   }
   .doubles-panel {
     display: grid;
@@ -1281,9 +1473,31 @@ button {
   }
   .partner-box {
     min-width: 0;
+    padding: 6px 8px;
+  }
+  .partner-box img {
+    width: 36px;
+    height: 36px;
+  }
+  .pb-head {
+    font-size: 12px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .pb-role {
+    display: none;
+  }
+  .tag-panel {
+    align-items: stretch;
   }
   .btn-tag {
     width: 100%;
+    min-height: 78px;
+    padding: 14px 18px 16px;
+    border-radius: 18px;
+  }
+  .tag-main {
+    font-size: 25px;
   }
   .splits-grid {
     grid-template-columns: repeat(2, 1fr);

@@ -189,6 +189,14 @@ export class JejuroxUI {
     this.currentStationKind = null;
     this.root.innerHTML = `
       <div class="hud" id="screen-hud">
+        <div class="tag-flash" id="tag-flash" aria-hidden="true">
+          <div class="tag-flash-banner">
+            <span class="tf-kicker">DOUBLES SYNERGY</span>
+            <strong class="tf-title">EXCELLENT TAG!</strong>
+            <span class="tf-reason" id="tf-reason">+10% SPEED · 2.0s</span>
+          </div>
+        </div>
+
         <div class="loading-overlay" id="loading-overlay">
           <div class="loading-box">
             <div class="loading-spinner"></div>
@@ -200,7 +208,10 @@ export class JejuroxUI {
           <div class="hud-stage">
             <span class="stage-code" id="hud-code">R1</span>
             <div>
-              <div class="stage-title" id="hud-title">백록담 러닝 1</div>
+              <div class="stage-title-row">
+                <span class="stage-title" id="hud-title">백록담 러닝 1</span>
+                <span class="tod-badge tod-morning" id="hud-tod">아침 운해</span>
+              </div>
               <div class="stage-sub" id="hud-sub">좌우 회피 + 탭 가속</div>
             </div>
           </div>
@@ -209,8 +220,8 @@ export class JejuroxUI {
             <div class="hud-progress-text" id="hud-goal">0 / 100m</div>
           </div>
           <div class="hud-tools">
-            <button class="btn-icon" id="btn-mute" title="음소거 토글">🔊</button>
-            <button class="btn-icon" id="btn-exit" title="팀 선택으로">✕</button>
+            <button class="btn-icon ${sfx.muted ? 'is-muted' : ''}" id="btn-mute" title="음소거 토글" aria-label="음소거 토글">${sfx.muted ? '🔇' : '🔊'}</button>
+            <button class="btn-icon" id="btn-exit" title="팀 선택으로" aria-label="팀 선택으로">✕</button>
           </div>
         </header>
 
@@ -247,7 +258,7 @@ export class JejuroxUI {
                 <div class="pb-head">
                   <strong id="name-bench">${CAST[idB].name}</strong>
                   <span class="pb-role">대기 회복</span>
-                  <span class="pb-aff" id="aff-bench" style="display:none">상성 대기</span>
+                  <span class="pb-aff" id="aff-bench" style="display:none">상성 추천</span>
                 </div>
                 <div class="breath-bar bench"><i id="bar-bench" style="width:100%"></i></div>
                 <div class="breath-num" id="num-bench">호흡 100%</div>
@@ -257,9 +268,11 @@ export class JejuroxUI {
 
           <div class="tag-panel">
             <div class="boost-badge" id="boost-badge" style="display:none">EXCELLENT +10% · 2.0s</div>
-            <button class="btn-tag" id="btn-tag">
-              <span class="tag-main">교대</span>
-              <span class="tag-key">Space / Tab</span>
+            <button class="btn-tag" id="btn-tag" aria-label="파트너 교대">
+              <span class="tag-top-row">
+                <span class="tag-main">교대</span>
+                <span class="tag-key">Space / Tab</span>
+              </span>
               <span class="tag-sub" id="tag-sub">준비 완료</span>
               <span class="tag-cd-bar" id="tag-cd-bar"></span>
             </button>
@@ -271,13 +284,18 @@ export class JejuroxUI {
     this.hudRefs = {
       code: this.root.querySelector('#hud-code'),
       title: this.root.querySelector('#hud-title'),
+      tod: this.root.querySelector('#hud-tod'),
       sub: this.root.querySelector('#hud-sub'),
       timer: this.root.querySelector('#hud-timer'),
       goal: this.root.querySelector('#hud-goal'),
       fill: this.root.querySelector('#stage-progress-fill'),
       rail: Array.from(this.root.querySelectorAll('.rail-seg')),
       toast: this.root.querySelector('#feedback-toast'),
+      tagFlash: this.root.querySelector('#tag-flash'),
+      tfReason: this.root.querySelector('#tf-reason'),
       widget: this.root.querySelector('#station-widget-wrap'),
+      boxActive: this.root.querySelector('#box-active'),
+      boxBench: this.root.querySelector('#box-bench'),
       imgActive: this.root.querySelector('#img-active'),
       nameActive: this.root.querySelector('#name-active'),
       affActive: this.root.querySelector('#aff-active'),
@@ -303,12 +321,32 @@ export class JejuroxUI {
     muteBtn.addEventListener('click', () => {
       const m = sfx.toggleMute();
       muteBtn.textContent = m ? '🔇' : '🔊';
+      muteBtn.classList.toggle('is-muted', m);
+      if (!m) {
+        sfx.unlock();
+        sfx.click();
+      }
     });
 
     this.root.querySelector('#btn-exit').addEventListener('click', () => {
       sfx.click();
       this.renderPick();
     });
+  }
+
+  showTagFlash(reason = '') {
+    const el = this.hudRefs?.tagFlash;
+    if (!el) return;
+    if (this.hudRefs.tfReason) {
+      this.hudRefs.tfReason.textContent = reason ? `${reason} · +10% SPEED` : '+10% SPEED · 2.0s';
+    }
+    el.classList.remove('active');
+    void el.offsetWidth; // 리플로우로 애니메이션 재시작
+    el.classList.add('active');
+    clearTimeout(this.tagFlashTimer);
+    this.tagFlashTimer = setTimeout(() => {
+      el.classList.remove('active');
+    }, 560);
   }
 
   showFeedback(text, tone = 'info') {
@@ -545,9 +583,18 @@ export class JejuroxUI {
     if (!r) return;
 
     r.timer.textContent = formatTime(d.raceTime);
-    const valStr = d.seg.unit === '개' ? Math.round(d.currentVal) : Math.round(d.currentVal);
+    const valStr = Math.round(d.currentVal);
     r.goal.textContent = `${valStr} / ${d.goalVal}${d.seg.unit}`;
     r.fill.style.width = `${Math.round(d.progress * 100)}%`;
+
+    if (r.tod && d.timeOfDay) {
+      const todLabel =
+        d.timeOfDay === 'morning' ? '아침 운해' : d.timeOfDay === 'midday' ? '정오 햇살' : '골든아워 노을';
+      if (r.tod.textContent !== todLabel) {
+        r.tod.textContent = todLabel;
+        r.tod.className = `tod-badge tod-${d.timeOfDay}`;
+      }
+    }
 
     // 더블 주자 / 파트너 상태
     const aInfo = CAST[d.activeId], bInfo = CAST[d.benchId];
@@ -570,15 +617,18 @@ export class JejuroxUI {
     r.barBench.style.width = `${bPct}%`;
     r.numBench.textContent = `회복 ${bPct}%`;
 
-    // 교대 버튼 & EXCELLENT TAG 예고
+    // 교대 버튼 & 상성 추천/호흡 30%↓ 반짝임 예고
     const onCd = d.cooldown > 0;
+    const sparkle = !onCd && d.excellentReady;
     r.btnTag.disabled = onCd;
-    r.btnTag.classList.toggle('is-excellent', !onCd && d.excellentReady);
+    r.btnTag.classList.toggle('is-excellent', sparkle);
+    r.boxBench?.classList.toggle('recommend-tag', sparkle);
+    r.boxActive?.classList.toggle('breath-low', aPct <= 30);
     r.tagCdBar.style.width = onCd ? `${Math.round((d.cooldown / d.cooldownMax) * 100)}%` : '0%';
     r.tagSub.textContent = onCd
       ? `쿨타임 ${d.cooldown.toFixed(1)}s`
-      : d.excellentReady
-      ? `★ EXCELLENT (${d.excellentReason})`
+      : sparkle
+      ? `★ 지금 교대! (${d.excellentReason})`
       : '교대 가능';
 
     if (d.boostTimer > 0) {

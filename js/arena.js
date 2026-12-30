@@ -47,7 +47,7 @@ export function createArena(scene) {
   root.name = 'baengnokdam-arena';
   scene.add(root);
 
-  // 1. 조명 (부드러운 제주 한라산 고지대 자연광)
+  // 1. 조명 (시간대별 부드러운 보간: 아침 운해 → 정오 햇살 → 붉은 노을 골든아워)
   const hemi = new T.HemisphereLight(0xbbe0ff, 0x3b423c, 1.05);
   root.add(hemi);
 
@@ -59,15 +59,22 @@ export function createArena(scene) {
   fill.position.set(-60, 28, -40);
   root.add(fill);
 
-  // 2. 하늘 돔 (절차적 그라데이션 셰이더)
+  // 2. 하늘 돔 (시간대별 컬러 + 태양 광륜 + 구름 띠 셰이더)
+  const skyUniforms = {
+    uSun: U.uSun,
+    uT: U.uT,
+    uTop: { value: new T.Color(0x2d649e) },
+    uMid: { value: new T.Color(0x6faed6) },
+    uHor: { value: new T.Color(0xf3d9bf) },
+    uSunGlow: { value: new T.Color(0xffdfa8) },
+    uCloudCol: { value: new T.Color(0xfff8f0) },
+    uCloudAmt: { value: 0.58 },
+  };
   const skyGeo = new T.SphereGeometry(320, 28, 16);
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: {
-      uSun: U.uSun,
-      uT: U.uT,
-    },
+    uniforms: skyUniforms,
     vertexShader: `
       varying vec3 vDir;
       void main() {
@@ -75,36 +82,78 @@ export function createArena(scene) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform vec3 uSun;
-      uniform float uT;
+      uniform vec3 uSun, uTop, uMid, uHor, uSunGlow, uCloudCol;
+      uniform float uT, uCloudAmt;
       varying vec3 vDir;
       void main() {
         float y = clamp(vDir.y, -0.1, 1.0);
-        vec3 hor = vec3(0.76, 0.87, 0.94);
-        vec3 mid = vec3(0.36, 0.64, 0.89);
-        vec3 top = vec3(0.14, 0.34, 0.68);
-        vec3 col = mix(hor, mid, smoothstep(0.0, 0.35, y));
-        col = mix(col, top, smoothstep(0.32, 0.92, y));
-        float sunGlow = pow(max(dot(normalize(vDir), normalize(uSun)), 0.0), 42.0);
-        col += vec3(1.0, 0.93, 0.78) * sunGlow * 0.75;
-        // 부드러운 한라산 능선 위 구름 띠
-        float cl = sin(vDir.x * 5.0 + uT * 0.04) * cos(vDir.z * 4.2 - uT * 0.03);
-        float cloudBand = smoothstep(0.04, 0.24, y) * (1.0 - smoothstep(0.28, 0.55, y));
-        col = mix(col, vec3(0.97, 0.98, 1.0), smoothstep(0.25, 0.8, cl) * cloudBand * 0.38);
+        vec3 col = mix(uHor, uMid, smoothstep(0.0, 0.34, y));
+        col = mix(col, uTop, smoothstep(0.30, 0.90, y));
+        float sd = max(dot(normalize(vDir), normalize(uSun)), 0.0);
+        float sunGlow = pow(sd, 28.0) * 0.72 + pow(sd, 220.0) * 1.1;
+        col += uSunGlow * sunGlow;
+        // 한라산 능선 위 구름 띠 & 운해 결
+        float cl = sin(vDir.x * 5.2 + uT * 0.045) * cos(vDir.z * 4.4 - uT * 0.035)
+                 + 0.45 * sin((vDir.x + vDir.z) * 9.0 + uT * 0.06);
+        float cloudBand = smoothstep(0.01, 0.22, y) * (1.0 - smoothstep(0.26, 0.58, y));
+        col = mix(col, uCloudCol, smoothstep(0.15, 0.85, cl) * cloudBand * uCloudAmt);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
   root.add(new T.Mesh(skyGeo, skyMat));
 
-  // 3. 백록담 화구호 물 (중앙 원형 호수, r = 34.5m)
+  // 아침 운해(Sea of Clouds) 띠: 분화구 능선 아래로 부드럽게 퍼지는 반투명 안개 커튼
+  const mistUniforms = {
+    uT: U.uT,
+    uCol: { value: new T.Color(0xf6f9fc) },
+    uAlpha: { value: 0.42 },
+  };
+  const mistGeo = new T.CylinderGeometry(86, 62, 13, 64, 4, true);
+  const mistMat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: mistUniforms,
+    vertexShader: `
+      varying vec3 vW;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vW = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform float uT, uAlpha;
+      uniform vec3 uCol;
+      varying vec3 vW;
+      varying vec2 vUv;
+      void main() {
+        float vFade = sin(vUv.y * 3.14159265);
+        vFade *= vFade;
+        float w1 = 0.5 + 0.5 * sin(vW.x * 0.065 + uT * 0.32) * cos(vW.z * 0.058 - uT * 0.25);
+        float w2 = 0.5 + 0.5 * sin((vW.x - vW.z) * 0.09 + uT * 0.42);
+        float a = vFade * (0.28 + 0.72 * w1 * w2) * uAlpha;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uCol, a);
+      }`,
+  });
+  const mistMesh = new T.Mesh(mistGeo, mistMat);
+  mistMesh.position.y = 7.2;
+  root.add(mistMesh);
+
+  // 3. 백록담 화구호 물 (중앙 원형 호수, r = 34.5m — 시간대 반사 연동)
+  const lakeUniforms = {
+    uT: U.uT,
+    uCam: U.uCam,
+    uSun: U.uSun,
+    uRefl: { value: new T.Color(0x9fc8de) },
+    uSpec: { value: new T.Color(0xfff1d8) },
+  };
   const lakeGeo = new T.CircleGeometry(35.0, 64);
   lakeGeo.rotateX(-Math.PI / 2);
   const lakeMat = new T.ShaderMaterial({
-    uniforms: {
-      uT: U.uT,
-      uCam: U.uCam,
-      uSun: U.uSun,
-    },
+    uniforms: lakeUniforms,
     vertexShader: `
       varying vec3 vWorld;
       varying vec2 vUv;
@@ -116,7 +165,7 @@ export function createArena(scene) {
       }`,
     fragmentShader: `
       uniform float uT;
-      uniform vec3 uCam, uSun;
+      uniform vec3 uCam, uSun, uRefl, uSpec;
       varying vec3 vWorld;
       varying vec2 vUv;
       void main() {
@@ -127,17 +176,17 @@ export function createArena(scene) {
         float w2 = sin((vWorld.x - vWorld.z) * 0.72 + uT * 1.6);
         vec3 N = normalize(vec3((w1 + w2) * 0.035, 1.0, (w1 - w2) * 0.035));
         vec3 V = normalize(uCam - vWorld);
-        float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.8);
         vec3 deepCol = vec3(0.05, 0.29, 0.36);
         vec3 shallowCol = vec3(0.11, 0.56, 0.54);
         vec3 col = mix(deepCol, shallowCol, rim * 0.85);
-        col = mix(col, vec3(0.68, 0.84, 0.93), fres * 0.55);
+        col = mix(col, uRefl, fres * 0.62);
         vec3 H = normalize(V + normalize(uSun));
-        float spec = pow(max(dot(N, H), 0.0), 80.0);
-        col += vec3(1.0, 0.95, 0.86) * spec * 0.75;
+        float spec = pow(max(dot(N, H), 0.0), 72.0);
+        col += uSpec * spec * 0.85;
         // 물가 하얀 거품 띠
         float foam = smoothstep(32.8, 34.3, dist + sin(uT * 2.0 + atan(vWorld.z, vWorld.x) * 14.0) * 0.35);
-        col = mix(col, vec3(0.84, 0.92, 0.93), foam * 0.55);
+        col = mix(col, mix(vec3(0.84, 0.92, 0.93), uSpec, 0.22), foam * 0.55);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -515,24 +564,272 @@ export function createArena(scene) {
   root.add(tagRing);
   let tagVfxT = 0;
 
+  // 10. 경량 풀링 3D 파티클 시스템 (단일 InstancedMesh 140슬롯, 드로우콜 1회, GC 할당 0)
+  // 슬레드 흙먼지(S2/S3), 로잉 물보라(S5), 월볼 귤/꽃가루(S8), 교대 스파크
+  const MAX_P = 140;
+  const pGeo = new T.IcosahedronGeometry(0.11, 0);
+  const pMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, depthWrite: false });
+  const pMesh = new T.InstancedMesh(pGeo, pMat, MAX_P);
+  pMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  pMesh.frustumCulled = false;
+  const pDummy = new T.Object3D();
+  const pColTmp = new T.Color();
+  const particles = Array.from({ length: MAX_P }, () => ({
+    life: 0,
+    maxLife: 1,
+    x: 0, y: -99, z: 0,
+    vx: 0, vy: 0, vz: 0,
+    grav: 7,
+    size: 1,
+    grow: 0,
+    spin: 0,
+  }));
+  // 초기화: 화면 밖으로 숨김
+  pDummy.scale.set(0, 0, 0);
+  pDummy.updateMatrix();
+  for (let i = 0; i < MAX_P; i++) {
+    pMesh.setMatrixAt(i, pDummy.matrix);
+    pMesh.setColorAt(i, pColTmp.setHex(0xffffff));
+  }
+  pMesh.instanceMatrix.needsUpdate = true;
+  if (pMesh.instanceColor) pMesh.instanceColor.needsUpdate = true;
+  root.add(pMesh);
+  let pCursor = 0;
+
+  function spawnParticle(x, y, z, vx, vy, vz, life, size, hexColor, grav = 7.5, grow = 0) {
+    const p = particles[pCursor];
+    pCursor = (pCursor + 1) % MAX_P;
+    p.x = x; p.y = y; p.z = z;
+    p.vx = vx; p.vy = vy; p.vz = vz;
+    p.life = life; p.maxLife = life;
+    p.size = size; p.grav = grav; p.grow = grow;
+    p.spin = (Math.random() - 0.5) * 9;
+    pMesh.setColorAt(pCursor === 0 ? MAX_P - 1 : pCursor - 1, pColTmp.setHex(hexColor));
+    if (pMesh.instanceColor) pMesh.instanceColor.needsUpdate = true;
+  }
+
+  // 11. 시간대별 분위기 프리셋 (R1~3 아침 운해 → R4~6 정오 햇살 → R7~8·월볼 붉은 노을 골든아워)
+  const TOD_PRESETS = {
+    morning: {
+      top: new T.Color(0x285c94),
+      mid: new T.Color(0x74b3d8),
+      hor: new T.Color(0xf6dec4),
+      sunGlow: new T.Color(0xffe1a8),
+      cloudCol: new T.Color(0xfffaf4),
+      cloudAmt: 0.62,
+      mistCol: new T.Color(0xf4f8fc),
+      mistAlpha: 0.68,
+      lakeRefl: new T.Color(0x9ec8de),
+      lakeSpec: new T.Color(0xffe8c2),
+      sunDir: new T.Vector3(0.76, 0.34, -0.55).normalize(),
+      sunLightCol: new T.Color(0xffe6c7),
+      sunInt: 1.75,
+      hemiSky: new T.Color(0xc4e2ff),
+      hemiGnd: new T.Color(0x404a44),
+      hemiInt: 1.1,
+      uSunC: new T.Color(2.35, 2.15, 1.95),
+    },
+    midday: {
+      top: new T.Color(0x134bb6),
+      mid: new T.Color(0x3ba0f0),
+      hor: new T.Color(0xaedcf7),
+      sunGlow: new T.Color(0xfff8e0),
+      cloudCol: new T.Color(0xffffff),
+      cloudAmt: 0.32,
+      mistCol: new T.Color(0xeaf5fc),
+      mistAlpha: 0.08,
+      lakeRefl: new T.Color(0x76c5ea),
+      lakeSpec: new T.Color(0xfffbe8),
+      sunDir: new T.Vector3(0.36, 0.90, 0.24).normalize(),
+      sunLightCol: new T.Color(0xfffaf0),
+      sunInt: 2.15,
+      hemiSky: new T.Color(0xd2ecff),
+      hemiGnd: new T.Color(0x455443),
+      hemiInt: 1.18,
+      uSunC: new T.Color(2.8, 2.7, 2.52),
+    },
+    sunset: {
+      top: new T.Color(0x1c2c46),
+      mid: new T.Color(0xd64b36),
+      hor: new T.Color(0xff9b38),
+      sunGlow: new T.Color(0xff7d2c),
+      cloudCol: new T.Color(0xffc07a),
+      cloudAmt: 0.56,
+      mistCol: new T.Color(0xffb470),
+      mistAlpha: 0.34,
+      lakeRefl: new T.Color(0xf27a44),
+      lakeSpec: new T.Color(0xffb24c),
+      sunDir: new T.Vector3(-0.78, 0.20, 0.59).normalize(),
+      sunLightCol: new T.Color(0xff9452),
+      sunInt: 2.05,
+      hemiSky: new T.Color(0xffb280),
+      hemiGnd: new T.Color(0x3c2c28),
+      hemiInt: 0.95,
+      uSunC: new T.Color(3.05, 1.72, 1.02),
+    },
+  };
+  let activeTodKey = 'morning';
+
+  function applyAtmosphere(todKey, dt, snap = false) {
+    activeTodKey = todKey in TOD_PRESETS ? todKey : 'morning';
+    const P = TOD_PRESETS[activeTodKey];
+    const k = snap ? 1 : 1 - Math.exp(-dt * 1.6);
+
+    skyUniforms.uTop.value.lerp(P.top, k);
+    skyUniforms.uMid.value.lerp(P.mid, k);
+    skyUniforms.uHor.value.lerp(P.hor, k);
+    skyUniforms.uSunGlow.value.lerp(P.sunGlow, k);
+    skyUniforms.uCloudCol.value.lerp(P.cloudCol, k);
+    skyUniforms.uCloudAmt.value = lerp(skyUniforms.uCloudAmt.value, P.cloudAmt, k);
+
+    mistUniforms.uCol.value.lerp(P.mistCol, k);
+    mistUniforms.uAlpha.value = lerp(mistUniforms.uAlpha.value, P.mistAlpha, k);
+
+    lakeUniforms.uRefl.value.lerp(P.lakeRefl, k);
+    lakeUniforms.uSpec.value.lerp(P.lakeSpec, k);
+
+    U.uSun.value.lerp(P.sunDir, k).normalize();
+    U.uSunC.value.lerp(P.uSunC, k);
+    U.uSkyTop.value.lerp(P.top, k);
+    U.uSkyHor.value.lerp(P.hor, k);
+
+    sun.position.copy(U.uSun.value).multiplyScalar(95);
+    sun.color.lerp(P.sunLightCol, k);
+    sun.intensity = lerp(sun.intensity, P.sunInt, k);
+    hemi.color.lerp(P.hemiSky, k);
+    hemi.groundColor.lerp(P.hemiGnd, k);
+    hemi.intensity = lerp(hemi.intensity, P.hemiInt, k);
+  }
+  applyAtmosphere('morning', 1, true);
+
   return {
     root,
     stationProps,
     obsPool,
+    getTimeOfDay() {
+      return activeTodKey;
+    },
+    updateAtmosphere(todKey, dt, snap = false) {
+      applyAtmosphere(todKey, dt, snap);
+    },
+    emitSledDust(x, y, z, count = 4) {
+      const cols = [0x8b7d6b, 0x676058, 0xa89b89];
+      for (let i = 0; i < count; i++) {
+        spawnParticle(
+          x + (Math.random() - 0.5) * 0.9,
+          y + 0.1 + Math.random() * 0.2,
+          z + (Math.random() - 0.5) * 0.9,
+          (Math.random() - 0.5) * 1.4 - 0.9,
+          0.6 + Math.random() * 1.1,
+          (Math.random() - 0.5) * 1.3,
+          0.55 + Math.random() * 0.35,
+          1.2 + Math.random() * 1.2,
+          cols[i % cols.length],
+          1.6,
+          1.5
+        );
+      }
+    },
+    emitWaterSplash(x, y, z, count = 6) {
+      const cols = [0x88f7f2, 0xe8fdff, 0x25c9be];
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 === 0 ? 1 : -1;
+        spawnParticle(
+          x + (Math.random() - 0.5) * 0.6,
+          y + 0.28,
+          z + side * (0.45 + Math.random() * 0.3),
+          (Math.random() - 0.5) * 1.6,
+          2.0 + Math.random() * 2.1,
+          side * (1.2 + Math.random() * 1.8),
+          0.5 + Math.random() * 0.3,
+          0.75 + Math.random() * 0.65,
+          cols[i % cols.length],
+          9.2,
+          -0.2
+        );
+      }
+    },
+    emitWallBallBurst(x, y, z, count = 14) {
+      // 한라봉 귤 방울 + 제주 꽃가루/축하 컨페티
+      const cols = [0xff8a14, 0xffb822, 0xff6b9d, 0xfff078, 0x3ce0b0];
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+        const spd = 1.6 + Math.random() * 2.6;
+        spawnParticle(
+          x + (Math.random() - 0.5) * 0.3,
+          y + (Math.random() - 0.5) * 0.3,
+          z + (Math.random() - 0.5) * 0.3,
+          -Math.abs(Math.cos(ang)) * spd * 0.8 - 0.6,
+          1.4 + Math.random() * 2.4,
+          Math.sin(ang) * spd,
+          0.75 + Math.random() * 0.45,
+          0.8 + Math.random() * 0.7,
+          cols[i % cols.length],
+          5.8,
+          0.1
+        );
+      }
+    },
     triggerTagVfx(x, y, z, excellent) {
       tagRing.position.set(x, y + 0.08, z);
       tagRing.material.color.setHex(excellent ? 0xffc824 : 0x38e2d0);
-      tagVfxT = 0.65;
+      tagVfxT = excellent ? 0.85 : 0.6;
+      const count = excellent ? 18 : 8;
+      const cols = excellent ? [0xffd02b, 0xff8a14, 0x3ce8d0] : [0x38e2d0, 0xbefcf5];
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        const r = 1.5 + Math.random() * 1.8;
+        spawnParticle(
+          x + Math.cos(a) * 0.4,
+          y + 0.4 + Math.random() * 0.7,
+          z + Math.sin(a) * 0.4,
+          Math.cos(a) * r,
+          2.2 + Math.random() * 2.0,
+          Math.sin(a) * r,
+          0.6 + Math.random() * 0.3,
+          excellent ? 1.05 : 0.7,
+          cols[i % cols.length],
+          4.5,
+          0.2
+        );
+      }
     },
     updateVfx(dt) {
       if (tagVfxT > 0) {
         tagVfxT = Math.max(0, tagVfxT - dt);
-        const k = 1 - tagVfxT / 0.65;
-        tagRing.scale.setScalar(0.8 + k * 2.6);
-        tagRing.material.opacity = (1 - k) * 0.85;
+        const k = 1 - tagVfxT / 0.85;
+        tagRing.scale.setScalar(0.8 + k * 3.1);
+        tagRing.material.opacity = Math.max(0, (1 - k) * 0.9);
       } else {
         tagRing.material.opacity = 0;
       }
+
+      let anyUpdated = false;
+      for (let i = 0; i < MAX_P; i++) {
+        const p = particles[i];
+        if (p.life <= 0) continue;
+        anyUpdated = true;
+        p.life -= dt;
+        if (p.life <= 0) {
+          pDummy.position.set(0, -99, 0);
+          pDummy.scale.set(0, 0, 0);
+          pDummy.updateMatrix();
+          pMesh.setMatrixAt(i, pDummy.matrix);
+          continue;
+        }
+        p.vy -= p.grav * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        const ratio = p.life / p.maxLife;
+        const sc = Math.max(0.05, p.size * (p.grow > 0 ? (1 + (1 - ratio) * p.grow) * ratio : ratio));
+        pDummy.position.set(p.x, p.y, p.z);
+        pDummy.rotation.set(p.life * p.spin, p.life * p.spin * 0.7, 0);
+        pDummy.scale.setScalar(sc);
+        pDummy.updateMatrix();
+        pMesh.setMatrixAt(i, pDummy.matrix);
+      }
+      if (anyUpdated) pMesh.instanceMatrix.needsUpdate = true;
     },
     // 러닝 구간 장애물 배치 (현재 트랙 각도 기준 전방 배치)
     spawnRunItems(startAngle, arcSpan, seed) {

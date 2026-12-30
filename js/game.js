@@ -67,8 +67,11 @@ export class JejuroxGame {
     this.runStumbleT = 0;
     this.runSpeed = 7.2;
 
-    // 키보드/입력 상태
+    // 키보드/입력 상태 & Phase 2 연출 타이머
     this.keys = new Set();
+    this.slowMoT = 0;
+    this.vfxAccum = 0;
+    this.finishBurstT = 0;
     this.lastFrame = performance.now();
     this.hudAccum = 0;
     this.rafId = 0;
@@ -128,9 +131,12 @@ export class JejuroxGame {
       this.segIdx = 0;
       this.raceTime = 0;
       this.splits = [];
+      this.slowMoT = 0;
       this.runAngle = -0.35;
       this.mode = 'play';
+      this.arena.updateAtmosphere('morning', 1, true);
       this.cb.onLoading?.(false);
+      sfx.startWhistle();
       this.enterSegment(0);
       // 레이스 시작 즉시 3인칭 러너 추적 시점으로 스냅
       const rx = Math.cos(this.runAngle) * TRACK_RADIUS;
@@ -152,6 +158,15 @@ export class JejuroxGame {
     }
   }
 
+  // 구간별 하늘 시간대 결정: R1~3 아침 운해 → R4~6 정오 햇살 → R7~8·월볼 골든아워
+  getTimeOfDayKey() {
+    if (this.mode === 'title' || this.mode === 'pick') return 'morning';
+    if (this.mode === 'finish') return 'sunset';
+    if (this.segIdx <= 5) return 'morning';
+    if (this.segIdx <= 11) return 'midday';
+    return 'sunset';
+  }
+
   get currentSegment() {
     return COURSE_SEGMENTS[this.segIdx] || COURSE_SEGMENTS[COURSE_SEGMENTS.length - 1];
   }
@@ -161,6 +176,7 @@ export class JejuroxGame {
     const seg = COURSE_SEGMENTS[idx];
     this.segStartTime = this.raceTime;
     this.stationCtrl = null;
+    this.vfxAccum = 0;
 
     if (seg.type === 'RUN') {
       this.runDist = 0;
@@ -176,9 +192,22 @@ export class JejuroxGame {
       this.resetStationProps();
     } else {
       this.arena.clearRunItems();
-      this.stationCtrl = createStationController(seg, this.doubles.chem, (text, tone) => {
-        this.cb.onFeedback?.(text, tone);
-      });
+      const zone = STATION_ZONES[seg.stationIdx];
+      this.stationCtrl = createStationController(
+        seg,
+        this.doubles.chem,
+        (text, tone) => this.cb.onFeedback?.(text, tone),
+        (ev, extra) => {
+          if (ev === 'sledPull' && this.arena.stationProps.S3) {
+            const sx = zone.x + this.arena.stationProps.S3.pullSled.position.x;
+            this.arena.emitSledDust(sx, DECK_Y + 0.08, zone.z, 5);
+          } else if (ev === 'waterSplash') {
+            this.arena.emitWaterSplash(zone.x - 0.8, DECK_Y + 0.2, zone.z, 9);
+          } else if (ev === 'wallBallHit') {
+            this.arena.emitWallBallBurst(zone.x + 2.1, DECK_Y + 2.95, zone.z, extra ? 16 : 9);
+          }
+        }
+      );
     }
 
     this.cb.onStageChange?.(seg, idx);
@@ -220,7 +249,10 @@ export class JejuroxGame {
     } else {
       // S8 한라봉 월볼 30개 피니시 완료!
       this.mode = 'finish';
+      this.finishBurstT = 0;
       this.arena.clearRunItems();
+      const z8 = STATION_ZONES[7];
+      this.arena.emitWallBallBurst(z8.x + 1.5, DECK_Y + 2.4, z8.z, 28);
       sfx.finish();
       const totalRun = this.splits.filter((s) => s.type === 'RUN').reduce((a, b) => a + b.sec, 0);
       const totalStation = this.splits.filter((s) => s.type === 'STATION').reduce((a, b) => a + b.sec, 0);
@@ -256,6 +288,9 @@ export class JejuroxGame {
       this.arena.triggerTagVfx(p.x, p.y, p.z, res.excellent);
     }
     if (res.excellent) {
+      // EXCELLENT TAG! 짧은 슬로모 + 화면 골드 플래시 연출
+      this.slowMoT = 0.36;
+      this.cb.onTagFlash?.(res.reason);
       this.cb.onFeedback?.(`EXCELLENT TAG! +10% 속도 (${res.reason})`, 'excellent');
     } else {
       this.cb.onFeedback?.(`${this.doubles.activeInfo.name} 교대 투입!`, 'info');
@@ -313,7 +348,16 @@ export class JejuroxGame {
     this.elapsed += dt;
     U.uT.value = this.elapsed;
     U.uWind.value.w += dt;
+    this.arena.updateAtmosphere(this.getTimeOfDayKey(), dt);
     this.arena.updateVfx(dt);
+
+    // EXCELLENT TAG 짧은 슬로모(0.36초) — 시간 기록 손해 없이 시뮬레이션 속도만 드라마틱 감속
+    let simDt = dt;
+    if (this.slowMoT > 0) {
+      this.slowMoT = Math.max(0, this.slowMoT - dt);
+      const scale = this.slowMoT > 0.14 ? 0.32 : lerp(1.0, 0.32, this.slowMoT / 0.14);
+      simDt = dt * scale;
+    }
 
     if (this.mode === 'title') {
       const a = this.elapsed * 0.14;
@@ -323,12 +367,12 @@ export class JejuroxGame {
       this.camTargetPos.set(78, 22, 46);
       this.camTargetLook.set(42, 1, 0);
     } else if (this.mode === 'play') {
-      this.raceTime += dt;
+      this.raceTime += simDt;
       const seg = this.currentSegment;
       if (seg.type === 'RUN') {
-        this.updateRun(dt, seg);
+        this.updateRun(simDt, seg);
       } else {
-        this.updateStation(dt, seg);
+        this.updateStation(simDt, seg);
       }
       this.hudAccum += dt;
       if (this.hudAccum >= 0.045) {
@@ -336,9 +380,14 @@ export class JejuroxGame {
         this.emitHud();
       }
     } else if (this.mode === 'finish') {
-      // S8 피니시 구역에서 두 파트너 세리머니
+      // S8 피니시 구역에서 두 파트너 세리머니 + 골든아워 꽃가루/귤 파티클 축포
       const z8 = STATION_ZONES[7];
       const basePos = { x: z8.x + 1.5, y: DECK_Y, z: z8.z };
+      this.finishBurstT += dt;
+      if (this.finishBurstT >= 0.85) {
+        this.finishBurstT = 0;
+        this.arena.emitWallBallBurst(basePos.x, basePos.y + 2.3, basePos.z, 12);
+      }
       if (this.runners[0]) {
         this.runners[0].update({
           dt,
@@ -413,7 +462,7 @@ export class JejuroxGame {
           } else {
             this.runStumbleT = 0.72;
             this.doubles.addActiveBreath(-6);
-            sfx.miss();
+            sfx.noRep();
             this.cb.onFeedback?.('장애물 충돌! 감속', 'warn');
           }
         }
@@ -502,6 +551,19 @@ export class JejuroxGame {
     const rx = zone.x + moveX;
     const ry = DECK_Y + 0.04 + jumpArcY;
     const rz = zone.z;
+
+    // 종목별 연속 3D 파티클 이펙트 (S2 슬레드 흙먼지, S5 로잉 물보라)
+    this.vfxAccum += dt;
+    if (seg.key === 'S2' && ctrl.poseParam > 0.35 && this.vfxAccum >= 0.14) {
+      this.vfxAccum = 0;
+      this.arena.emitSledDust(rx + 0.9, DECK_Y + 0.06, rz, 3);
+    } else if (seg.key === 'S5') {
+      const sh = ctrl.getHudState();
+      if (sh.inPull && sh.holding && this.vfxAccum >= 0.16) {
+        this.vfxAccum = 0;
+        this.arena.emitWaterSplash(zone.x - 0.7, DECK_Y + 0.18, rz, 4);
+      }
+    }
 
     const activeIdx = this.doubles.activeIdx;
     const benchIdx = 1 - activeIdx;
@@ -600,6 +662,7 @@ export class JejuroxGame {
     const exc = this.doubles.checkExcellentWindow(seg.key, seg.nextKey || null, prog);
     this.cb.onHud?.({
       raceTime: this.raceTime,
+      timeOfDay: this.getTimeOfDayKey(),
       segIdx: this.segIdx,
       seg,
       progress: prog,

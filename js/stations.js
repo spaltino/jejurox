@@ -22,8 +22,8 @@ export const COURSE_SEGMENTS = [
   { type: 'STATION', key: 'S8', code: 'S8', stationIdx: 7, title: '한라봉 월볼 30개 피니시', sub: 'Wall Balls x30 · 스쿼트 캐치 + 타겟 링 슛', goal: 30, unit: '개', hint: '공이 내려올 때 [캐치] 누르고, 타겟 링이 맞을 때 놓아 [슛]!' },
 ];
 
-// 각 종목별 상태 생성기
-export function createStationController(seg, chem, onFeedback) {
+// 각 종목별 상태 생성기 (밸런스·로직 불변, onEvent로 VFX/SFX 연출 훅 제공)
+export function createStationController(seg, chem, onFeedback, onEvent = null) {
   const pad = chem?.mods?.judgePad || 1.0;
   const stunMult = chem?.mods?.stunMult || 1.0;
 
@@ -199,6 +199,7 @@ export function createStationController(seg, chem, onFeedback) {
         animSide = side === 'L' ? -1 : 1;
         const gain = (0.42 + Math.min(0.12, combo * 0.01)) * mult;
         this.progress = Math.min(this.goal, this.progress + gain);
+        onEvent?.('sledPull');
         if (combo % 5 === 0) {
           sfx.perfect();
           onFeedback(`리듬 풀링 ×${combo}!`, 'perfect');
@@ -598,6 +599,8 @@ export function createStationController(seg, chem, onFeedback) {
         const reps = caughtGood && combo % 5 === 0 ? 2 : 1;
         this.progress = Math.min(this.goal, this.progress + reps);
         sfx.perfect();
+        sfx.wallBallHit();
+        onEvent?.('wallBallHit', true);
         onFeedback(
           reps === 2
             ? `한라봉 피버! +2 (${Math.round(this.progress)}/30)`
@@ -608,12 +611,14 @@ export function createStationController(seg, chem, onFeedback) {
         combo = 0;
         this.progress = Math.min(this.goal, this.progress + 1);
         sfx.good();
+        sfx.wallBallHit();
+        onEvent?.('wallBallHit', false);
         onFeedback(`슛 성공 ${Math.round(this.progress)}/30`, 'good');
       } else {
         combo = 0;
         missPenalty = 0.35;
-        sfx.miss();
-        onFeedback('타겟 링 놓침! 다시 캐치!', 'warn');
+        sfx.noRep();
+        onFeedback('NO REP! 타겟 링 놓침', 'warn');
       }
     },
     handleAction(action, mult) {
