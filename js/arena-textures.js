@@ -347,15 +347,73 @@ export function getSignTexture(title, sub, bgHex, fgHex) {
   });
 }
 
-// 8. 러너 발밑 부드러운 접지 그림자 텍스처 (1회 생성 공유)
+// 8. 한라산 구상나무 침엽수 알파 컷아웃 텍스처 (자연스러운 가지 실루엣)
+export function getFirTexture() {
+  return cached('flora:fir', () => {
+    const [cv, ctx] = makeCanvas(256, 320);
+    const rng = mulberry32(6409);
+    ctx.clearRect(0, 0, 256, 320);
+
+    // 줄기
+    const tg = ctx.createLinearGradient(118, 0, 138, 0);
+    tg.addColorStop(0, '#3a291d');
+    tg.addColorStop(0.5, '#5b4330');
+    tg.addColorStop(1, '#2b1e15');
+    ctx.fillStyle = tg;
+    ctx.fillRect(118, 120, 20, 200);
+
+    // 아래에서 위로 겹쳐지는 자연스러운 침엽수 가지 층
+    for (let layer = 0; layer < 14; layer++) {
+      const t = layer / 13;
+      const y = 268 - t * 238;
+      const halfW = (1 - t * 0.82) * 108 + 14;
+      const twigs = Math.round(14 + (1 - t) * 18);
+
+      for (let k = 0; k < twigs; k++) {
+        const u = (k / Math.max(1, twigs - 1)) * 2 - 1;
+        const bx = 128 + u * halfW * 0.25;
+        const ex = 128 + u * halfW * (0.78 + rng() * 0.28);
+        const ey = y + Math.abs(u) * (16 + (1 - t) * 14) + (rng() - 0.5) * 12;
+
+        const shade = Math.round(rng() * 24 + t * 22);
+        ctx.strokeStyle = `rgb(${32 + shade * 0.5}, ${64 + shade}, ${38 + shade * 0.45})`;
+        ctx.lineWidth = 4.5 + (1 - t) * 3.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx, y);
+        ctx.quadraticCurveTo((bx + ex) * 0.5, y + 6, ex, ey);
+        ctx.stroke();
+
+        for (let b = 0; b < 4; b++) {
+          const f = 0.35 + b * 0.2;
+          const px = bx + (ex - bx) * f;
+          const py = y + (ey - y) * f;
+          ctx.fillStyle = b % 2 === 0
+            ? `rgb(${36 + shade * 0.6}, ${76 + shade}, ${42 + shade * 0.5})`
+            : `rgb(${26 + shade * 0.4}, ${56 + shade * 0.8}, ${34 + shade * 0.4})`;
+          ctx.beginPath();
+          ctx.ellipse(px, py, 9 + rng() * 6, 4.5 + rng() * 3, u * 0.45 + (rng() - 0.5) * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    const tx = new T.CanvasTexture(cv);
+    tx.colorSpace = T.SRGBColorSpace;
+    tx.needsUpdate = true;
+    return tx;
+  });
+}
+
+// 9. 러너 발밑 부드러운 접지 그림자 텍스처 (1회 생성 공유, 강화된 소프트 AO)
 export function getSoftShadowTexture() {
   return cached('runner-soft-shadow', () => {
     const [cv, ctx] = makeCanvas(128, 128);
-    const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
-    g.addColorStop(0, 'rgba(10, 18, 24, 0.56)');
-    g.addColorStop(0.45, 'rgba(10, 18, 24, 0.30)');
-    g.addColorStop(0.78, 'rgba(10, 18, 24, 0.08)');
-    g.addColorStop(1, 'rgba(10, 18, 24, 0.0)');
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+    g.addColorStop(0, 'rgba(6, 12, 18, 0.72)');
+    g.addColorStop(0.38, 'rgba(6, 12, 18, 0.42)');
+    g.addColorStop(0.72, 'rgba(6, 12, 18, 0.12)');
+    g.addColorStop(1, 'rgba(6, 12, 18, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
     const tx = new T.CanvasTexture(cv);

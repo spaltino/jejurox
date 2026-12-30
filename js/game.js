@@ -28,13 +28,15 @@ export class JejuroxGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.lo ? 1.5 : 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = T.SRGBColorSpace;
+    this.renderer.toneMapping = T.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
 
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.2, 520);
     this.camera.position.set(82, 34, 62);
     this.camera.lookAt(14, 0, 0);
 
-    this.arena = createArena(this.scene);
+    this.arena = createArena(this.scene, this.renderer);
 
     // 카메라 부드러운 보간 상태
     this.camPos = this.camera.position.clone();

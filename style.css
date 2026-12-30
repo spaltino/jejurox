@@ -1313,9 +1313,20 @@ button {
   transform: scale(0.95);
 }
 .btn-tag:disabled {
-  opacity: 0.6;
-  border-color: var(--line);
+  opacity: 1;
+  background: linear-gradient(180deg, #1b2630 0%, #111920 100%);
+  border-color: rgba(255, 152, 64, 0.45);
   cursor: not-allowed;
+}
+.btn-tag:disabled .tag-main {
+  color: #dbe6ee;
+}
+.btn-tag:disabled .tag-key {
+  color: #dce8f0;
+  background: rgba(255, 255, 255, 0.16);
+}
+.btn-tag:disabled .tag-sub {
+  color: #ffae5c;
 }
 /* 상성 추천 타이밍 또는 호흡 30% 이하 시 반짝임 + 골드 펄스 */
 .btn-tag.is-excellent {
@@ -1350,8 +1361,10 @@ button {
   70%, 100% { left: 130%; }
 }
 .tag-top-row {
+  position: relative;
+  z-index: 1;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 .tag-main {
@@ -1361,13 +1374,15 @@ button {
 }
 .tag-key {
   font-size: 11px;
-  color: var(--text-dim);
+  color: #e0edf5;
   font-weight: 700;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.14);
 }
 .tag-sub {
+  position: relative;
+  z-index: 1;
   font-size: 12px;
   font-weight: 800;
   color: var(--teal);
