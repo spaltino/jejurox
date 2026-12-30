@@ -14,14 +14,26 @@ const game = new JejuroxGame(canvas, {
   onHud: (data) => ui?.updateHud(data),
   onFeedback: (text, tone) => ui?.showFeedback(text, tone),
   onTagFlash: (reason, excellent = true) => ui?.showTagFlash(reason, excellent),
+  onIntroUpdate: (info) => ui?.updateIntroOverlay(info),
+  onIntroSkipFade: () => ui?.triggerIntroSkipFade(),
   onFinish: (summary) => ui?.renderFinish(summary),
 });
 
 ui = new JejuroxUI(uiRoot, game);
 game.startLoop();
 
-// 키보드 조작 연결 (Space/Tab = 교대, 방향키/WASD = 러닝 및 8종목)
+// 키보드 조작 연결 (오프닝 Space/Enter 스킵, 인게임 Space/Tab = 교대, 방향키/WASD = 러닝 및 8종목)
 window.addEventListener('keydown', (e) => {
+  if (game.mode === 'intro') {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      if (!e.repeat) {
+        sfx.unlock();
+        game.skipIntro();
+      }
+    }
+    return;
+  }
   if (game.mode !== 'play') return;
 
   if (e.code === 'Space' || e.code === 'Tab') {

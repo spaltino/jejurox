@@ -84,6 +84,9 @@ export class JejuroxGame {
     this.runnerPosePos = [new T.Vector3(), new T.Vector3()];
     this.runnerPoseYaw = [0, 0];
 
+    // 시네마틱 3단계 오프닝 상태 (레이더샷 0~1.6s → 항공샷 1.6~3.6s → 출발선 줌인 3.6~5.0s)
+    this.intro = null;
+
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
 
@@ -140,25 +143,44 @@ export class JejuroxGame {
       this.splits = [];
       this.slowMoT = 0;
       this.tagSwap = null;
-      this.runAngle = -0.35;
-      this.mode = 'play';
       this.arena.updateAtmosphere('morning', 1, true);
       this.cb.onLoading?.(false);
-      sfx.startWhistle();
       this.enterSegment(0);
-      // 레이스 시작 즉시 3인칭 러너 추적 시점으로 스냅
-      const rx = Math.cos(this.runAngle) * TRACK_RADIUS;
-      const rz = Math.sin(this.runAngle) * TRACK_RADIUS;
-      const tx = -Math.sin(this.runAngle);
-      const tz = Math.cos(this.runAngle);
-      this.camPos.set(
-        rx - tx * 7.4 + Math.cos(this.runAngle) * 1.6,
+
+      // 출발선 두 러너 위치 & 기본 3인칭 레이스 카메라 목표 계산
+      const startAng = this.runAngle;
+      const rx = Math.cos(startAng) * TRACK_RADIUS;
+      const rz = Math.sin(startAng) * TRACK_RADIUS;
+      const tx = -Math.sin(startAng);
+      const tz = Math.cos(startAng);
+      const raceCamPos = new T.Vector3(
+        rx - tx * 7.4 + Math.cos(startAng) * 1.85,
         3.55,
-        rz - tz * 7.4 + Math.sin(this.runAngle) * 1.6
+        rz - tz * 7.4 + Math.sin(startAng) * 1.85
       );
-      this.camLook.set(rx + tx * 6.5, 1.15, rz + tz * 6.5);
+      const raceCamLook = new T.Vector3(rx + tx * 6.2, 1.15, rz + tz * 6.2);
+
+      // 시네마틱 3단계 오프닝 시작 (0~1.6s 레이더샷 → 1.6~3.6s 항공샷 드론 다이브 → 3.6~5.0s 출발선 줌인)
+      this.mode = 'intro';
+      this.intro = {
+        t: 0,
+        duration: 5.0,
+        lastCount: 0,
+        skipping: false,
+        skipT: 0,
+        raceCamPos,
+        raceCamLook,
+        startAng,
+      };
+      // 항공샷 시작 고도(45° 부감)에 카메라 대기
+      this.camPos.set(84, 58, 66);
+      this.camLook.set(12, 0, 0);
+      this.camTargetPos.copy(this.camPos);
+      this.camTargetLook.copy(this.camLook);
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
+      this.cb.onIntroUpdate?.({ phase: 'radar', t: 0, radarAlpha: 1, countdown: '', active: true });
+
       // 1단계 로딩 완료 후 2단계 옷 주름 자산(runner2.bin) 지연 로딩 시작
       flushStage2Loads();
     } catch (err) {
@@ -397,6 +419,8 @@ export class JejuroxGame {
     } else if (this.mode === 'pick') {
       this.camTargetPos.set(78, 22, 46);
       this.camTargetLook.set(42, 1, 0);
+    } else if (this.mode === 'intro') {
+      this.updateIntro(dt);
     } else if (this.mode === 'play') {
       this.raceTime += simDt;
       const seg = this.currentSegment;
@@ -451,6 +475,144 @@ export class JejuroxGame {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
     U.uCam.value.copy(this.camera.position);
+  }
+
+  // 시네마틱 오프닝 즉시 스킵 (0.25s 페이드 후 출발선 안착)
+  skipIntro() {
+    if (this.mode !== 'intro' || !this.intro || this.intro.skipping) return;
+    this.intro.skipping = true;
+    this.intro.skipT = 0;
+    this.cb.onIntroSkipFade?.();
+  }
+
+  finishIntro() {
+    if (!this.intro) return;
+    const { raceCamPos, raceCamLook } = this.intro;
+    this.camPos.copy(raceCamPos);
+    this.camLook.copy(raceCamLook);
+    this.camTargetPos.copy(raceCamPos);
+    this.camTargetLook.copy(raceCamLook);
+    this.camera.position.copy(raceCamPos);
+    this.camera.lookAt(raceCamLook);
+    this.intro = null;
+    this.mode = 'play';
+    this.cb.onIntroUpdate?.({ phase: 'done', t: 5.0, radarAlpha: 0, countdown: '', active: false });
+    sfx.startWhistle();
+    this.cb.onFeedback?.('GO! 백록담 레이스 출발!', 'perfect');
+    this.emitHud();
+  }
+
+  updateIntro(dt) {
+    const I = this.intro;
+    if (!I) return;
+
+    // 스킵 중: 0.25초 짧은 페이드 중앙(0.12s)에서 즉시 출발선으로 안착
+    if (I.skipping) {
+      I.skipT += dt;
+      if (I.skipT >= 0.12) {
+        this.finishIntro();
+        return;
+      }
+    }
+
+    I.t = Math.min(I.duration, I.t + dt);
+    const t = I.t;
+
+    // 출발선에 나란히 선 두 러너(선택 듀오) 배치
+    const ang = I.startAng;
+    const activeIdx = this.doubles.activeIdx;
+    const benchIdx = 1 - activeIdx;
+    const rx = Math.cos(ang) * TRACK_RADIUS;
+    const rz = Math.sin(ang) * TRACK_RADIUS;
+    const yaw = Math.atan2(-Math.sin(ang), Math.cos(ang));
+
+    const bAng = ang - 0.024;
+    const bR = TRACK_RADIUS + LANE_OFFSET * 0.92;
+    const bx = Math.cos(bAng) * bR;
+    const bz = Math.sin(bAng) * bR;
+    const bYaw = Math.atan2(-Math.sin(bAng), Math.cos(bAng));
+
+    this.runners[activeIdx]?.update({ dt, x: rx, y: 0.02, z: rz, yaw, speed: 0, state: 'idle' });
+    this.runners[benchIdx]?.update({ dt, x: bx, y: 0.02, z: bz, yaw: bYaw, speed: 0, state: 'idle' });
+    this.runnerPosePos[activeIdx].set(rx, 0.02, rz);
+    this.runnerPoseYaw[activeIdx] = yaw;
+    this.runnerPosePos[benchIdx].set(bx, 0.02, bz);
+    this.runnerPoseYaw[benchIdx] = bYaw;
+
+    // 3단계 카메라 궤적:
+    // 1단계(0.0~1.6s): 레이더샷 (실사 위성 부감 + 3D 항공 뷰 대기)
+    // 2단계(1.6~3.6s): 레이더 페이드아웃 + 3D 백록담 45° 항공 드론 선회·하강
+    // 3단계(3.6~5.0s): 곡선 줌 인 → 출발선 두 러너 등 뒤 기본 레이스 카메라 안착
+    const aerialStartPos = new T.Vector3(84, 58, 66);
+    const aerialStartLook = new T.Vector3(12, 0, 0);
+    const aerialEndPos = new T.Vector3(
+      Math.cos(ang - 0.65) * (TRACK_RADIUS + 26),
+      19.5,
+      Math.sin(ang - 0.65) * (TRACK_RADIUS + 26)
+    );
+    const aerialEndLook = new T.Vector3(rx + 6, 1.8, rz);
+
+    let phase = 'radar';
+    let radarAlpha = 1;
+    let countdown = '';
+
+    if (t < 1.6) {
+      phase = 'radar';
+      radarAlpha = 1;
+      this.camPos.copy(aerialStartPos);
+      this.camLook.copy(aerialStartLook);
+    } else if (t < 3.6) {
+      phase = 'aerial';
+      const u = clamp((t - 1.6) / 2.0, 0, 1);
+      const e = u * u * (3 - 2 * u);
+      radarAlpha = clamp(1 - (t - 1.6) / 0.85, 0, 1);
+
+      // 트랙 위를 크게 선회하며 하강하는 드론 다이브 곡선
+      const orbitAng = lerp(0.66, ang - 0.65, e);
+      const orbitR = lerp(106, TRACK_RADIUS + 26, e);
+      const orbitY = lerp(58, 19.5, Math.pow(e, 0.88));
+      this.camPos.set(Math.cos(orbitAng) * orbitR, orbitY, Math.sin(orbitAng) * orbitR);
+      this.camLook.lerpVectors(aerialStartLook, aerialEndLook, e);
+    } else {
+      phase = 'zoom';
+      radarAlpha = 0;
+      const u = clamp((t - 3.6) / 1.4, 0, 1);
+      const e = u * u * (3 - 2 * u);
+
+      // 2차 베지어 곡선으로 출발선 두 러너 등 뒤로 매끄럽게 줌 인 안착
+      const ctrlPos = new T.Vector3(
+        lerp(aerialEndPos.x, I.raceCamPos.x, 0.52) + Math.cos(ang) * 7.5,
+        lerp(aerialEndPos.y, I.raceCamPos.y, 0.35),
+        lerp(aerialEndPos.z, I.raceCamPos.z, 0.52) + Math.sin(ang) * 7.5
+      );
+      const inv = 1 - e;
+      this.camPos.set(
+        inv * inv * aerialEndPos.x + 2 * inv * e * ctrlPos.x + e * e * I.raceCamPos.x,
+        inv * inv * aerialEndPos.y + 2 * inv * e * ctrlPos.y + e * e * I.raceCamPos.y,
+        inv * inv * aerialEndPos.z + 2 * inv * e * ctrlPos.z + e * e * I.raceCamPos.z
+      );
+      this.camLook.lerpVectors(aerialEndLook, I.raceCamLook, e);
+
+      // 안착 직전 카운트다운 (3 · 2 · 1)
+      if (t >= 3.85 && t < 4.25) {
+        countdown = '3';
+        if (I.lastCount < 1) { I.lastCount = 1; sfx.step(); }
+      } else if (t >= 4.25 && t < 4.62) {
+        countdown = '2';
+        if (I.lastCount < 2) { I.lastCount = 2; sfx.step(); }
+      } else if (t >= 4.62) {
+        countdown = '1';
+        if (I.lastCount < 3) { I.lastCount = 3; sfx.step(); }
+      }
+    }
+
+    this.camTargetPos.copy(this.camPos);
+    this.camTargetLook.copy(this.camLook);
+    this.cb.onIntroUpdate?.({ phase, t, radarAlpha, countdown, active: true });
+
+    if (t >= I.duration) {
+      this.finishIntro();
+    }
   }
 
   updateRun(dt, seg) {

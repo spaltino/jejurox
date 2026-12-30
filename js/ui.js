@@ -191,7 +191,32 @@ export class JejuroxUI {
   renderHudShell(idA, idB) {
     this.currentStationKind = null;
     this.root.innerHTML = `
-      <div class="hud" id="screen-hud">
+      <div class="hud is-intro" id="screen-hud">
+        <div class="intro-overlay" id="intro-overlay">
+          <div class="intro-radar-bg" id="intro-radar-bg" style="background-image:url('./assets/title/baengnokdam_radar.webp?v=${ASSET_V}')"></div>
+          <div class="intro-radar-hud" id="intro-radar-hud">
+            <div class="radar-ring-wrap">
+              <div class="radar-ring outer"></div>
+              <div class="radar-ring inner"></div>
+              <div class="radar-sweep"></div>
+              <div class="radar-cross-h"></div>
+              <div class="radar-cross-v"></div>
+              <div class="radar-dot"></div>
+            </div>
+            <div class="radar-telemetry">
+              <div class="radar-line main">1,950m · HALLASAN BAENGNOKDAM</div>
+              <div class="radar-line sub">33°21'42"N 126°31'45"E · RADAR LOCK</div>
+            </div>
+          </div>
+          <div class="intro-aerial-caption" id="intro-aerial-caption">
+            <span class="iac-kicker">JEJUROX · DOUBLES ARENA</span>
+            <strong>한라산 백록담 특설 트랙 · 8 RUN + 8 STATIONS</strong>
+          </div>
+          <div class="intro-countdown" id="intro-countdown"></div>
+          <div class="intro-skip-hint">화면을 탭하거나 Space / Enter로 스킵</div>
+        </div>
+        <div class="intro-skip-fade" id="intro-skip-fade"></div>
+
         <div class="tag-flash" id="tag-flash" aria-hidden="true">
           <div class="tag-flash-banner">
             <span class="tf-kicker">DOUBLES SYNERGY</span>
@@ -285,6 +310,13 @@ export class JejuroxUI {
     `;
 
     this.hudRefs = {
+      screen: this.root.querySelector('#screen-hud'),
+      introOverlay: this.root.querySelector('#intro-overlay'),
+      introRadarBg: this.root.querySelector('#intro-radar-bg'),
+      introRadarHud: this.root.querySelector('#intro-radar-hud'),
+      introAerialCaption: this.root.querySelector('#intro-aerial-caption'),
+      introCountdown: this.root.querySelector('#intro-countdown'),
+      introSkipFade: this.root.querySelector('#intro-skip-fade'),
       code: this.root.querySelector('#hud-code'),
       title: this.root.querySelector('#hud-title'),
       tod: this.root.querySelector('#hud-tod'),
@@ -315,6 +347,12 @@ export class JejuroxUI {
       boostBadge: this.root.querySelector('#boost-badge'),
     };
 
+    this.hudRefs.introOverlay?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sfx.unlock();
+      this.game.skipIntro();
+    });
+
     this.hudRefs.btnTag.addEventListener('click', () => {
       sfx.unlock();
       this.game.triggerTag();
@@ -335,6 +373,49 @@ export class JejuroxUI {
       sfx.click();
       this.renderPick();
     });
+  }
+
+  updateIntroOverlay({ phase, t, radarAlpha, countdown, active }) {
+    const H = this.hudRefs;
+    if (!H?.introOverlay) return;
+    H.screen?.classList.toggle('is-intro', !!active);
+    H.introOverlay.style.display = active ? 'flex' : 'none';
+    if (!active) return;
+
+    const scale = 1.0 + Math.min(t, 2.5) * 0.055;
+    if (H.introRadarBg) {
+      H.introRadarBg.style.opacity = String(radarAlpha);
+      H.introRadarBg.style.transform = `scale(${scale.toFixed(4)})`;
+    }
+    if (H.introRadarHud) {
+      H.introRadarHud.style.opacity = String(radarAlpha);
+    }
+    if (H.introAerialCaption) {
+      H.introAerialCaption.classList.toggle('show', phase === 'aerial' && radarAlpha < 0.55);
+    }
+    if (H.introCountdown) {
+      if (countdown) {
+        if (H.introCountdown.textContent !== countdown) {
+          H.introCountdown.textContent = countdown;
+          H.introCountdown.classList.remove('pop');
+          void H.introCountdown.offsetWidth;
+          H.introCountdown.classList.add('pop');
+        }
+        H.introCountdown.style.opacity = '1';
+      } else {
+        H.introCountdown.style.opacity = '0';
+      }
+    }
+  }
+
+  triggerIntroSkipFade() {
+    const el = this.hudRefs?.introSkipFade;
+    if (!el) return;
+    el.classList.remove('active');
+    void el.offsetWidth;
+    el.classList.add('active');
+    clearTimeout(this.skipFadeTimer);
+    this.skipFadeTimer = setTimeout(() => el.classList.remove('active'), 270);
   }
 
   showTagFlash(reason = '', excellent = true) {
