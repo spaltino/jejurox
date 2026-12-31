@@ -1554,55 +1554,234 @@ button {
   text-align: center;
 }
 
+/* 모바일 세로 진입 시 가로 회전 유도 오버레이 (PC·가로 모드에서는 완전 숨김) */
+.rotate-guide {
+  display: none;
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .rotate-guide:not(.dismissed) {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+    background: rgba(9, 15, 20, 0.88);
+    backdrop-filter: blur(12px);
+    pointer-events: auto;
+  }
+  .rg-card {
+    width: min(320px, 90vw);
+    padding: 26px 22px 22px;
+    border-radius: 22px;
+    background: rgba(16, 26, 35, 0.96);
+    border: 1.5px solid rgba(25, 211, 184, 0.45);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+  }
+  .rg-phone {
+    position: relative;
+    width: 76px;
+    height: 76px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+  }
+  .rg-phone-body {
+    width: 34px;
+    height: 58px;
+    border-radius: 9px;
+    border: 2.5px solid var(--teal);
+    background: rgba(25, 211, 184, 0.14);
+    position: relative;
+    animation: phoneTiltLandscape 2.2s ease-in-out infinite;
+  }
+  .rg-notch {
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 12px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--teal);
+  }
+  .rg-arrow {
+    position: absolute;
+    right: 2px;
+    top: 2px;
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--gold);
+  }
+  @keyframes phoneTiltLandscape {
+    0%, 20% { transform: rotate(0deg); }
+    50%, 82% { transform: rotate(-90deg); }
+    100% { transform: rotate(0deg); }
+  }
+  .rg-kicker {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    color: var(--teal);
+  }
+  .rg-title {
+    font-size: 20px;
+    font-weight: 900;
+    color: #ffffff;
+    word-break: keep-all;
+  }
+  .rg-desc {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-dim);
+    word-break: keep-all;
+  }
+  .rg-dismiss {
+    margin-top: 8px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #cbd9e2;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+}
+
 @media (max-width: 760px) {
   .hud {
-    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
   .feedback-toast {
-    top: calc(max(8px, env(safe-area-inset-top)) + 114px);
-    font-size: 13px;
-    padding: 6px 14px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 54px);
+    font-size: 12.5px;
+    padding: 5px 14px;
   }
+  /* 상단 1줄 초압축 (~34px) + 16개 칩 숨김 → 아이폰 15 Safari 세로에서도 3D 시야 대폭 확보 */
   .hud-top {
-    flex-wrap: wrap;
-    gap: 6px;
+    flex-wrap: nowrap;
+    gap: 5px;
   }
   .hud-stage {
-    order: 2;
-    flex: 1 1 100%;
-    padding: 6px 10px;
+    order: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px 8px;
+    gap: 6px;
+    border-radius: 9px;
+  }
+  .stage-code {
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    flex-shrink: 0;
   }
   .stage-title {
-    font-size: 14px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .stage-sub {
+  .stage-sub,
+  .tod-badge {
     display: none;
   }
-  .tod-badge {
-    white-space: nowrap;
-  }
   .hud-timer-box {
-    order: 1;
-    flex: 1;
+    order: 0;
+    flex: 0 0 auto;
     display: flex;
-    align-items: baseline;
-    justify-content: center;
-    gap: 10px;
-    padding: 5px 12px;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 9px;
   }
   .hud-timer {
-    font-size: 20px;
+    font-size: 15px;
+    line-height: 1.1;
+  }
+  .hud-progress-text {
+    font-size: 10px;
+    line-height: 1.1;
   }
   .hud-tools {
-    order: 1;
+    order: 0;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .btn-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+    border-radius: 8px;
   }
   .course-rail {
-    margin-top: 5px;
+    display: none;
   }
-  .rail-seg {
-    font-size: 8.5px;
-    padding: 2px 0;
+  .stage-progress-bar {
+    margin: 4px auto 0;
+    height: 5px;
   }
+
+  /* 조작 위젯 반투명 초슬림화 (러너 전신이 가리지 않게 하단 최소화) */
+  .station-widget-wrap {
+    margin: auto auto 6px;
+    width: 100%;
+  }
+  .widget {
+    padding: 7px 10px;
+    gap: 6px;
+    border-radius: 13px;
+    background: rgba(12, 20, 26, 0.74);
+  }
+  .w-hint {
+    font-size: 11px;
+  }
+  .ctrl-btn {
+    padding: 8px 10px;
+    font-size: 12.5px;
+    border-radius: 9px;
+  }
+  .rt-label {
+    display: none;
+  }
+  .rt-val {
+    font-size: 13px;
+  }
+  .run-zone-pill {
+    font-size: 10.5px;
+    padding: 2px 8px;
+  }
+  .pace-labels {
+    font-size: 9.5px;
+  }
+  .pace-bar {
+    height: 12px;
+  }
+  .s1-track {
+    height: 68px;
+  }
+  .s2-bar, .s4-bar, .s6-bar {
+    height: 22px;
+  }
+  .s7-lane {
+    height: 54px;
+  }
+  .s8-ring-box {
+    width: 72px;
+    height: 72px;
+  }
+  .s8-sweet-ring {
+    width: 34px;
+    height: 34px;
+  }
+
   .pick-header {
     flex-wrap: wrap;
     gap: 8px;
@@ -1647,42 +1826,69 @@ button {
     align-items: flex-start;
     gap: 10px;
   }
+  /* 하단 파트너 + 교대 버튼을 1줄로 합쳐 세로 높이 90px 이상 절약 */
   .hud-bottom {
-    flex-direction: column;
+    flex-direction: row;
     align-items: stretch;
-    gap: 8px;
+    gap: 6px;
   }
   .doubles-panel {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .partner-box {
     min-width: 0;
-    padding: 6px 8px;
+    padding: 4px 7px;
+    gap: 6px;
+    border-radius: 10px;
   }
   .partner-box img {
-    width: 36px;
-    height: 36px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
   }
   .pb-head {
-    font-size: 12px;
+    font-size: 11px;
     gap: 4px;
     white-space: nowrap;
   }
-  .pb-role {
+  .pb-role,
+  .breath-num {
     display: none;
   }
+  .breath-bar {
+    height: 5px;
+    margin: 3px 0 0;
+  }
   .tag-panel {
-    align-items: stretch;
+    flex: 0 0 auto;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 3px;
+  }
+  .boost-badge {
+    font-size: 10px;
+    padding: 2px 7px;
   }
   .btn-tag {
-    width: 100%;
-    min-height: 78px;
-    padding: 14px 18px 16px;
-    border-radius: 18px;
+    width: auto;
+    min-width: 112px;
+    min-height: 60px;
+    padding: 7px 14px 9px;
+    border-radius: 14px;
+    gap: 2px;
   }
   .tag-main {
-    font-size: 25px;
+    font-size: 19px;
+  }
+  .tag-key {
+    display: none;
+  }
+  .tag-sub {
+    font-size: 10.5px;
   }
   .splits-grid {
     grid-template-columns: repeat(2, 1fr);

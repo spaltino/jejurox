@@ -1,0 +1,10 @@
+{
+  "name": "제주록스 (JEJUROX)",
+  "short_name": "제주록스",
+  "description": "한라산 백록담 2인 더블 하이브리드 레이스",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d1419",
+  "theme_color": "#0d1419"
+}

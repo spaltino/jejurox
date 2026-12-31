@@ -22,7 +22,56 @@ export class JejuroxUI {
     this.feedbackTimer = 0;
     this.currentStationKind = null;
     this.hudRefs = null;
+    this.portraitAllowed = false;
+    this.mountRotateGuide();
     this.renderTitle();
+  }
+
+  // 지원 브라우저(Android Chrome/PWA 등)에서 자동 가로 모드 잠금 시도 (iOS Safari는 에러 없이 무시)
+  tryLandscapeLock() {
+    try {
+      const isTouch = /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || window.innerWidth <= 920;
+      if (!isTouch) return;
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        Promise.resolve(el.requestFullscreen()).catch(() => {});
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        Promise.resolve(screen.orientation.lock('landscape')).catch(() => {});
+      }
+    } catch {}
+  }
+
+  // iOS Safari 등 강제 회전이 막힌 모바일 세로 진입 시 가로 회전 유도 오버레이
+  mountRotateGuide() {
+    if (document.getElementById('rotate-guide')) return;
+    const guide = document.createElement('div');
+    guide.id = 'rotate-guide';
+    guide.className = 'rotate-guide';
+    guide.innerHTML = `
+      <div class="rg-card">
+        <div class="rg-phone" aria-hidden="true">
+          <div class="rg-phone-body">
+            <div class="rg-notch"></div>
+          </div>
+          <span class="rg-arrow">↻</span>
+        </div>
+        <div class="rg-kicker">LANDSCAPE RECOMMENDED</div>
+        <h2 class="rg-title">화면을 가로로 돌려주세요</h2>
+        <p class="rg-desc">
+          아이폰을 가로로 돌리면 한라산 백록담 3D와<br/>
+          8종목 조작 화면이 겹침 없이 시원하게 펼쳐집니다.
+        </p>
+        <button class="rg-dismiss" id="btn-allow-portrait" type="button">세로 모드로 계속하기</button>
+      </div>
+    `;
+    document.body.appendChild(guide);
+    guide.querySelector('#btn-allow-portrait').addEventListener('click', () => {
+      this.portraitAllowed = true;
+      guide.classList.add('dismissed');
+      sfx.unlock();
+      sfx.click();
+    });
   }
 
   // ---- 화면 1: 타이틀 (제주록스) ----
@@ -50,6 +99,7 @@ export class JejuroxUI {
     this.root.querySelector('#btn-go-pick').addEventListener('click', () => {
       sfx.unlock();
       sfx.click();
+      this.tryLandscapeLock();
       this.renderPick();
     });
   }
@@ -167,6 +217,7 @@ export class JejuroxUI {
       chemBar.querySelector('#btn-start-race').addEventListener('click', () => {
         sfx.unlock();
         sfx.perfect();
+        this.tryLandscapeLock();
         this.launchRace(a, b);
       });
     } else {
